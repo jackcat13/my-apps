@@ -16,3 +16,11 @@ selection. Favor approaches that are easy to implement and reason about over max
 efficiency. For each candidate, report: what state it needs to persist per word, how it decides
 the next word to show, and how much implementation complexity it adds versus plain random
 selection. Report a shortlist with tradeoffs and a recommendation to feed ticket 03.
+
+## Research
+
+Findings captured on throwaway branch `research/spaced-repetition` (pushed, not merged, no PR).
+Recommendation: a lightweight recency/accuracy-weighted random selection (per-word `times_wrong`
+and `last_seen_tick` counters feeding a weighted draw), over full SM-2 or calendar-based Leitner —
+no wall-clock/due-date logic needed for an endless local-only Drill loop, with Leitner "box"
+language kept as a possible future user-facing upgrade path. See the branch for the full writeup.
