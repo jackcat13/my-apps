@@ -17,3 +17,14 @@ or hand-patched. Note licensing for any option (must be compatible with a person
 anything that would need attribution or isn't freely redistributable). Report the shortlist with
 tradeoffs (coverage, data quality, format, licence, how multiple-translations-per-word are
 represented) and a recommendation.
+
+## Research
+
+Findings captured on throwaway branch `research/vocab-data-source` (pushed, not merged, no PR).
+No single free, redistributable, CEFR-tagged German↔English dataset exists. Recommendation:
+combine sources — German→English translations with multiple senses from **kaikki.org/wiktextract**
+(Wiktionary extract, CC BY-SA 4.0, JSONL) or OdeNet, seeded with CEFR levels from the
+**goethe-institute-wordlist** GitHub TSVs (A1–B1) plus **DAFlex/CEFRLex** (B2–C2, CC BY-NC);
+official Goethe-Institut PDF word lists for reference only, never bundling their text verbatim.
+`dict.cc` and live dictionary APIs were ruled out as core sources (non-redistributable licence
+terms). See the branch for the full writeup.
