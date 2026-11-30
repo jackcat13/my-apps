@@ -2,7 +2,7 @@
 id: "02"
 title: Survey lightweight spaced-repetition approaches for a single-user local app
 type: research
-status: open
+status: closed
 assignee:
 blocked_by: []
 ---

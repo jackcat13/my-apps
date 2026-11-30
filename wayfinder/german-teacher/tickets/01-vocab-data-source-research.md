@@ -2,7 +2,7 @@
 id: "01"
 title: Survey German/English vocabulary data sources with CEFR tagging
 type: research
-status: open
+status: closed
 assignee:
 blocked_by: []
 ---

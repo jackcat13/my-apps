@@ -36,7 +36,16 @@ the minimal `gui` app shell needed to run it, ready to hand off to an implementa
 
 ## Decisions so far
 
-(none yet)
+- [Survey German/English vocabulary data sources with CEFR tagging](tickets/01-vocab-data-source-research.md):
+  combine kaikki.org/wiktextract or OdeNet (translations) with goethe-institute-wordlist (A1–B1)
+  and DAFlex/CEFRLex (B2–C2) for CEFR tags; `dict.cc` and live dictionary APIs ruled out
+  (non-redistributable).
+- [Survey lightweight spaced-repetition approaches for a single-user local app](tickets/02-spaced-repetition-research.md):
+  recency/accuracy-weighted random selection (`times_wrong` + `last_seen_tick`) over full SM-2 or
+  calendar-based Leitner — no wall-clock/due-date logic needed for an endless local-only Drill loop.
+- [Decide Mastery persistence and algorithm](tickets/03-mastery-persistence-decision.md): session-only,
+  no persistence this map; one combined `times_wrong`/`last_seen_tick` pair per `VocabularyEntry`
+  (not per `Direction`), in memory, feeding ticket 02's weighted draw instead of plain random.
 
 ## Not yet specified
 
