@@ -49,6 +49,17 @@ enforced, not just specified for a later session.
 
 ## Decisions so far
 
+- [Prototype dark-theme visual direction](tickets/01-prototype-dark-theme-visual-direction.md):
+  **Variant D — Signal Dark** — near-black (`#0c0c0d`/`#151516`), sparse orange accent
+  (`#ff6a1a`), Inter body + JetBrains Mono headings/labels, sharp radii (`3px`/`6px`), roomy
+  spacing, no borders (surfaces distinguished by background-color steps only).
+- [Finalize design-system crate architecture and enforcement shape](tickets/02-finalize-crate-architecture-and-enforcement-shape.md):
+  one crate with a feature-gated `egui` adapter (extension trait `EguiTheme`, crate owns font
+  embedding, `Theme::signal_dark()` is the sole constructor), `ColorRole` grows an 8th variant
+  (`SurfaceElevated`) and colors carry alpha (`Rgba`), two narrowly-scoped ast-grep lints
+  (`no-raw-egui-color`, `no-raw-egui-style-literals`) — see
+  [ADR 0006](../../docs/adr/0006-design-system-crate-architecture.md).
+
 ## Not yet specified
 
 - Any `life-dashboard` UI specifics that don't map cleanly onto the settled vocabulary —
