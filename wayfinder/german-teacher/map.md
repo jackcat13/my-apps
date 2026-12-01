@@ -56,11 +56,15 @@ the minimal `gui` app shell needed to run it, ready to hand off to an implementa
   Grid & Card shape — level picker as a 2×3 grid of level tiles; Drill screen's Prompt/Answer in
   a centered card that tints green/red on Outcome, with a separate "Next ▸" button appearing
   only once answered, and an always-visible "Stop" button pinned top-left, independent of it.
+- [Decide behavior for too-few or zero eligible words in a level](tickets/06-eligible-words-edge-cases.md):
+  zero-word levels are disabled ("No words yet") at the picker, never reach the Drill screen;
+  exclude-last-shown is waived only for exactly one eligible word; no other special-casing for
+  small levels.
 
 ## Not yet specified
 
-- Edge cases: a CEFR level with too few eligible words, an empty vocabulary set.
-- Accessibility / keyboard-only interaction for the GUI.
+(empty — the other graduated fog item is open as [Decide accessibility / keyboard-only
+interaction for the GUI](tickets/07-accessibility-keyboard-interaction.md).)
 
 ## Out of scope
 
