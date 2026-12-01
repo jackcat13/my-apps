@@ -1,7 +1,7 @@
 ---
 label: wayfinder:map
 title: Shared GUI Design System
-status: open
+status: closed
 ---
 
 ## Destination
@@ -73,11 +73,18 @@ enforced, not just specified for a later session.
   `docs/stack.md`, `docs/stacks/gui.md` (new "Styling" section), and `docs/workflows/new-app.md`
   updated per ticket 02's plan to name `crates/design-system` (`egui` feature) as required for
   every GUI app; root `AGENTS.md`'s registry already carried the crate's row from ticket 03.
+- [Migrate life-dashboard to the design-system crate](tickets/06-migrate-life-dashboard.md):
+  `life-dashboard` now depends on `design-system` (`egui` feature) and calls
+  `Theme::signal_dark().apply()` once at startup; the 3 `Color32::RED` error-label sites now use
+  `ColorRole::Danger`. The only raw styling found beyond those was the app's own light/dark/system
+  theme switcher, which directly conflicted with the settled dark-only architecture rather than
+  exposing a missing token — it was removed (DB column, enum, picker UI) instead of grandfathered.
+  `just check apps/life-dashboard` and `just check-repo` (both ast-grep lints included) pass
+  clean; the app launches without crashing, though the visual check couldn't be screenshotted in
+  this sandbox (no display access) and should get a quick human look.
 
 ## Not yet specified
 
-- Any `life-dashboard` UI specifics that don't map cleanly onto the settled vocabulary —
-  surfaces only once migration (ticket 6) is underway.
 - A concrete process/checklist for proposing a token/adapter extension when a future UI need
   isn't covered — the standing rule above states the principle but not yet the mechanics.
 

@@ -4,13 +4,14 @@
 use std::path::PathBuf;
 
 use anyhow::Context as _;
+use design_system::egui::EguiTheme;
+use design_system::{ColorRole, Theme};
 use eframe::egui;
 use poll_promise::Promise;
 use sqlx::SqlitePool;
 use tokio::runtime::Runtime;
 
 use crate::dashboard::DashboardScreen;
-use crate::db::preferences::Theme;
 use crate::db::{self, DbError, connections, preferences};
 use crate::settings::SettingsScreen;
 
@@ -62,10 +63,6 @@ impl Shell {
             dashboard: DashboardScreen::new(pool.clone()),
             settings: SettingsScreen::new(pool, connections, preferences),
         }
-    }
-
-    fn theme(&self) -> Theme {
-        self.settings.theme()
     }
 
     /// Resolves any in-flight background work, regardless of which screen is currently
@@ -146,11 +143,6 @@ impl eframe::App for App {
 
         if let State::Ready(shell) = &mut self.state {
             shell.poll();
-            match shell.theme() {
-                Theme::Light => ctx.set_visuals(egui::Visuals::light()),
-                Theme::Dark => ctx.set_visuals(egui::Visuals::dark()),
-                Theme::System => {}
-            }
         }
     }
 
@@ -160,7 +152,10 @@ impl eframe::App for App {
                 ui.label("Opening database…");
             }
             State::Failed(message) => {
-                ui.colored_label(egui::Color32::RED, message.as_str());
+                ui.colored_label(
+                    Theme::signal_dark().color32(ColorRole::Danger),
+                    message.as_str(),
+                );
             }
             State::Ready(shell) => shell.ui(ui, self.runtime.handle()),
         });
