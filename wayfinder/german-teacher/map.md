@@ -24,11 +24,12 @@ the minimal `gui` app shell needed to run it, ready to hand off to an implementa
   `VocabularyEntry` shown in a `Direction`), `Direction` (German→English or English→German,
   chosen randomly per `Prompt`), `Answer` (user's response), `Outcome` (correct/incorrect
   judging), `Mastery` (tentative — per-`VocabularyEntry` learning-progress tracking; whether and
-  how it persists is ticket 03).
+  how it persists is ticket 03), `Gender` (der/die/das for nouns, drives ticket 04's article
+  validation).
 - Language pair is hardcoded German/English only — not configurable, for this map.
-- Answer judging is settled as a direct spec decision (not a ticket): exact match,
-  case-insensitive, umlaut-insensitive (ß≈ss, ü≈ue optional input), and a `VocabularyEntry` may
-  have multiple acceptable translations per direction.
+- Answer judging: exact match against any acceptable translation, case-insensitive; full
+  umlaut-insensitivity and the noun-article validation rule are specced by ticket 04 (superseding
+  the earlier partial `ß≈ss, ü≈ue`-only mention here).
 - App shell is settled as a direct spec decision: level picker screen (A1–C2) → Drill screen
   (endless loop, stop control). No settings/stats/history screens in this map's scope.
 - Consult `docs/stacks/gui.md` and `docs/conventions.md` when resolving any ticket touching
@@ -46,6 +47,11 @@ the minimal `gui` app shell needed to run it, ready to hand off to an implementa
 - [Decide Mastery persistence and algorithm](tickets/03-mastery-persistence-decision.md): session-only,
   no persistence this map; one combined `times_wrong`/`last_seen_tick` pair per `VocabularyEntry`
   (not per `Direction`), in memory, feeding ticket 02's weighted draw instead of plain random.
+- [Spec Drill/Answer/Prompt mechanics](tickets/04-drill-answer-mechanics-spec.md): weighted
+  Prompt selection (exclude last-shown, weight by `1 + times_wrong`); full umlaut-insensitive
+  matching; nouns with a known `gender` require the correct article in `EnToDe` answers; Outcome
+  always shows the full accepted-answer list; explicit "Next" action and a persistent "Stop"
+  button; concrete `VocabularyEntry`/`Prompt`/`Answer`/`Outcome`/`Gender` types.
 
 ## Not yet specified
 
