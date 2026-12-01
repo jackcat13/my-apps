@@ -60,11 +60,14 @@ the minimal `gui` app shell needed to run it, ready to hand off to an implementa
   zero-word levels are disabled ("No words yet") at the picker, never reach the Drill screen;
   exclude-last-shown is waived only for exactly one eligible word; no other special-casing for
   small levels.
+- [Decide accessibility / keyboard-only interaction for the GUI](tickets/07-accessibility-keyboard-interaction.md):
+  keyboard-operability only (screen-reader support out of scope), resting on `egui`'s default
+  Tab-order + Enter/Space-activates-focused-widget; dual-purpose Enter on the Drill screen's
+  answer input (submit, then advance); no other dedicated shortcuts.
 
 ## Not yet specified
 
-(empty — the other graduated fog item is open as [Decide accessibility / keyboard-only
-interaction for the GUI](tickets/07-accessibility-keyboard-interaction.md).)
+(empty — no open tickets remain.)
 
 ## Out of scope
 
