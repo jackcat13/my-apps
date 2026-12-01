@@ -10,6 +10,8 @@ mod sync;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
+use design_system::Theme;
+use design_system::egui::EguiTheme;
 use etcetera::{AppStrategy, AppStrategyArgs, choose_app_strategy};
 
 use app::App;
@@ -20,9 +22,16 @@ pub fn run() -> Result<()> {
     let db_path = resolve_db_path()?;
     let app = App::new(db_path)?;
     let options = eframe::NativeOptions::default();
-    eframe::run_native("life-dashboard", options, Box::new(|_cc| Ok(Box::new(app))))
-        .map_err(|err| anyhow::anyhow!(err.to_string()))
-        .context("failed to run life-dashboard window")
+    eframe::run_native(
+        "life-dashboard",
+        options,
+        Box::new(|cc| {
+            Theme::signal_dark().apply(&cc.egui_ctx);
+            Ok(Box::new(app))
+        }),
+    )
+    .map_err(|err| anyhow::anyhow!(err.to_string()))
+    .context("failed to run life-dashboard window")
 }
 
 /// Resolves (and creates) the per-OS data directory, then returns the path to the SQLite

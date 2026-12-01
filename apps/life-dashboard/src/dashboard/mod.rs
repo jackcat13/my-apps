@@ -2,6 +2,8 @@
 //! positions, loaded from the local database (never the network) so the app has something
 //! to show even with no connectivity at all.
 
+use design_system::egui::EguiTheme;
+use design_system::{ColorRole, Theme};
 use eframe::egui;
 use poll_promise::Promise;
 use sqlx::SqlitePool;
@@ -64,7 +66,7 @@ impl DashboardScreen {
 
         if let Some(error) = self.last_error.clone() {
             ui.horizontal(|ui| {
-                ui.colored_label(egui::Color32::RED, &error);
+                ui.colored_label(Theme::signal_dark().color32(ColorRole::Danger), &error);
                 if ui.button("Dismiss").clicked() {
                     self.last_error = None;
                 }

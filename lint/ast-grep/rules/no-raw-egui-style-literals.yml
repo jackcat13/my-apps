@@ -1,0 +1,38 @@
+id: no-raw-egui-style-literals
+language: rust
+severity: error
+message: Style through `design-system`'s `Theme`, not egui's raw font/spacing literals.
+note: Use `theme.font_id(TypeStep::...)` / `theme.points(SpacingStep::...)` from the `egui` adapter. See crates/design-system and docs/stacks/gui.md#styling.
+files:
+  - "apps/**/*.rs"
+  - "crates/**/*.rs"
+ignores:
+  - "**/tests/**"
+  - "**/benches/**"
+  - "**/examples/**"
+  - "crates/design-system/**"
+rule:
+  any:
+    - pattern: egui::FontId::new($SIZE, $$$REST)
+    - pattern: FontId::new($SIZE, $$$REST)
+    - pattern: egui::FontId::proportional($SIZE)
+    - pattern: FontId::proportional($SIZE)
+    - pattern: egui::FontId::monospace($SIZE)
+    - pattern: FontId::monospace($SIZE)
+    - kind: field_initializer
+      has:
+        field: value
+        any:
+          - kind: integer_literal
+          - kind: float_literal
+      inside:
+        stopBy: end
+        kind: struct_expression
+        has:
+          field: name
+          regex: (^|::)Spacing$
+constraints:
+  SIZE:
+    any:
+      - kind: integer_literal
+      - kind: float_literal

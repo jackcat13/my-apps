@@ -1,0 +1,31 @@
+id: no-raw-egui-color
+language: rust
+severity: error
+message: Style through `design-system`'s `Theme`, not egui's raw color API.
+note: Use `theme.color32(ColorRole::...)` from the `egui` adapter. See crates/design-system and docs/stacks/gui.md#styling.
+files:
+  - "apps/**/*.rs"
+  - "crates/**/*.rs"
+ignores:
+  - "**/tests/**"
+  - "**/benches/**"
+  - "**/examples/**"
+  - "crates/design-system/**"
+rule:
+  any:
+    - pattern: egui::Color32::from_rgb($$$ARGS)
+    - pattern: Color32::from_rgb($$$ARGS)
+    - pattern: egui::Color32::from_rgba_unmultiplied($$$ARGS)
+    - pattern: Color32::from_rgba_unmultiplied($$$ARGS)
+    - pattern: egui::Color32::from_hex($$$ARGS)
+    - pattern: Color32::from_hex($$$ARGS)
+    - pattern: egui::Color32::from_gray($$$ARGS)
+    - pattern: Color32::from_gray($$$ARGS)
+    - kind: scoped_identifier
+      all:
+        - has:
+            field: path
+            regex: (^|::)Color32$
+        - has:
+            field: name
+            regex: ^[A-Z][A-Z0-9_]*$

@@ -1,0 +1,11 @@
+id: no-raw-egui-style-literals
+valid:
+  - "fn f(theme: &Theme) { let fid = theme.font_id(TypeStep::Body); }"
+  - "fn f(theme: &Theme) { let p = theme.points(SpacingStep::Md); }"
+  - "fn f() { let s = egui::Spacing { item_spacing: egui::vec2(sp, sp), ..Default::default() }; }"
+invalid:
+  - "fn f() { let fid = egui::FontId::new(14.0, egui::FontFamily::Proportional); }"
+  - "fn f() { let fid = FontId::new(12.0, FontFamily::Monospace); }"
+  - "fn f() { let fid = egui::FontId::proportional(16.0); }"
+  - "fn f() { let fid = FontId::monospace(13.0); }"
+  - "fn f() { let s = egui::Spacing { indent: 18.0, ..Default::default() }; }"

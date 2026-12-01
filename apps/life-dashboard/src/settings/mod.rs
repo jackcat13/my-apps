@@ -6,12 +6,13 @@
 mod connections_tab;
 mod preferences_tab;
 
+use design_system::egui::EguiTheme;
+use design_system::{ColorRole, Theme};
 use eframe::egui;
 use poll_promise::Promise;
 use sqlx::SqlitePool;
 use tokio::runtime::Handle;
 
-use crate::db::preferences::Theme;
 use crate::db::{DbError, connections, preferences};
 use crate::sync::{self, SyncError};
 
@@ -126,11 +127,6 @@ impl SettingsScreen {
         }
     }
 
-    /// The currently persisted theme, so the caller can apply it to `egui::Context`.
-    pub(crate) fn theme(&self) -> Theme {
-        self.preferences.theme
-    }
-
     pub(crate) fn ui(&mut self, ui: &mut egui::Ui, handle: &Handle) {
         ui.horizontal(|ui| {
             ui.selectable_value(&mut self.tab, Tab::Connections, "Connections");
@@ -140,7 +136,7 @@ impl SettingsScreen {
 
         if let Some(error) = self.last_error.clone() {
             ui.horizontal(|ui| {
-                ui.colored_label(egui::Color32::RED, error);
+                ui.colored_label(Theme::signal_dark().color32(ColorRole::Danger), error);
                 if ui.button("Dismiss").clicked() {
                     self.last_error = None;
                 }

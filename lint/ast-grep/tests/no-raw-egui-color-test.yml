@@ -1,0 +1,12 @@
+id: no-raw-egui-color
+valid:
+  - "fn f(theme: &Theme) { let c = theme.color32(ColorRole::Danger); }"
+  - "fn f(c: egui::Color32) {}"
+  - "fn f() -> std::cmp::Ordering { Ordering::Equal }"
+invalid:
+  - "fn f() { ui.colored_label(egui::Color32::RED, msg); }"
+  - "fn f() { let c = Color32::WHITE; }"
+  - "fn f() { let c = egui::Color32::from_rgb(255, 0, 0); }"
+  - "fn f() { let c = Color32::from_rgba_unmultiplied(0, 0, 0, 128); }"
+  - "fn f() { let c = egui::Color32::from_hex(\"#ff6a1a\"); }"
+  - "fn f() { let c = Color32::from_gray(12); }"

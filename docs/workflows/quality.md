@@ -93,6 +93,10 @@ For what clippy can't express. Each rule in `lint/ast-grep/rules/` has tests in
 - `no-string-error`: no `Result<_, String>`, `Box<dyn Error>`, `Err(format!(…))` outside tests.
 - `no-anyhow-in-crates`: shared crates return typed errors.
 - `no-blocking-sleep-in-async`: no `std::thread::sleep` in async code.
+- `no-raw-egui-color`: no raw `egui::Color32` construction (`from_rgb`/`from_rgba_unmultiplied`/
+  `from_hex`/`from_gray`, bare named constants) outside `crates/design-system`.
+- `no-raw-egui-style-literals`: no raw `egui::FontId` literal construction or literal fields in an
+  `egui::Spacing { .. }` struct literal, outside `crates/design-system`.
 
 Adding a rule: write the rule and its test file (valid + invalid cases), run `just check-repo`.
 
