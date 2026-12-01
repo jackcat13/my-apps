@@ -1,0 +1,4 @@
+[default.extend-words]
+# German umlaut-insensitive matching notation (ü ≈ ue, ö ≈ oe, etc.), not a misspelling of
+# "use"/"due". Used in the german-teacher wayfinder map/tickets and its prototype code.
+ue = "ue"
