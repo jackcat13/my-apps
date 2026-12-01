@@ -59,6 +59,11 @@ enforced, not just specified for a later session.
   (`SurfaceElevated`) and colors carry alpha (`Rgba`), two narrowly-scoped ast-grep lints
   (`no-raw-egui-color`, `no-raw-egui-style-literals`) — see
   [ADR 0006](../../docs/adr/0006-design-system-crate-architecture.md).
+- [Build the design-system crate](tickets/03-build-the-design-system-crate.md): `crates/design-system`
+  built for real — kind-agnostic core (`ColorRole`, `SpacingStep`, `TypeStep`, `Radius`,
+  `FontFamily`) plus `Theme::signal_dark()` carrying ticket 01's concrete values, and a
+  feature-gated `egui` adapter (`EguiTheme::apply`) as the sole styling entry point; `just check`
+  passes in full (99.47% coverage).
 
 ## Not yet specified
 
