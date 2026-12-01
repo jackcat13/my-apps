@@ -69,6 +69,10 @@ enforced, not just specified for a later session.
   spec, with test fixtures; already live in `just check-repo` via the existing `sgconfig.yml`
   wiring — no new plumbing needed. Deliberately fails on `life-dashboard`'s 3 existing
   `Color32::RED` sites until ticket 6 migrates them.
+- [Make design-system the mandatory documented default](tickets/05-make-design-system-the-mandatory-default.md):
+  `docs/stack.md`, `docs/stacks/gui.md` (new "Styling" section), and `docs/workflows/new-app.md`
+  updated per ticket 02's plan to name `crates/design-system` (`egui` feature) as required for
+  every GUI app; root `AGENTS.md`'s registry already carried the crate's row from ticket 03.
 
 ## Not yet specified
 

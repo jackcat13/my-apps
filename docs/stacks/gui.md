@@ -16,6 +16,18 @@
 Android and WebAssembly targets are explicitly out of scope: WASM would need a backend (CORS, no
 local subprocess, no native SQLite) and Android needs its own NDK/signing toolchain.
 
+## Styling
+
+`crates/design-system` (`egui` feature) is the only sanctioned way to style a GUI app — never
+call egui's raw styling API directly (`egui::Color32::from_rgb`/`from_rgba`/hex literals, raw
+`egui::FontId`/`Spacing` literals). Depend on it with the `egui` feature, and at startup call
+`Theme::signal_dark().apply(&ctx)` once to install the single dark `Theme` (palette, spacing,
+type scale, radii, fonts) onto the `egui::Context`. Need a color, font, spacing, or radius inside
+a widget: use the `EguiTheme` extension trait's `color32`/`font_id`/`points`/`corner_radius`
+methods on a `Theme` value, never a raw egui constant or literal. Two ast-grep rules
+(`no-raw-egui-color`, `no-raw-egui-style-literals`) enforce this as part of `just check`; see the
+crate's own docs for the full token vocabulary (`ColorRole`/`SpacingStep`/`TypeStep`/`Radius`).
+
 ## Project layout
 
 - `src/main.rs` — thin: sets up `tracing`, calls `life_dashboard::run()`.

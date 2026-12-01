@@ -33,6 +33,9 @@ The templates already follow every rule: thin `main.rs` + `lib.rs` with `tracing
   `docs/stack.md`.
 - Parses untrusted input? Add the opt-in lints and a fuzz target (`docs/workflows/quality.md`).
 - Needs extra targets, features or system packages in CI? Add a `ci.env`.
+- GUI app: add `design-system` as a path dependency with the `egui` feature, and call
+  `Theme::signal_dark().apply(&ctx)` at startup. Never call egui's raw styling API directly — see
+  `docs/stacks/gui.md`'s "Styling" section.
 
 ## 4. Register
 
