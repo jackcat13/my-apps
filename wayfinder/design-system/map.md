@@ -64,6 +64,11 @@ enforced, not just specified for a later session.
   `FontFamily`) plus `Theme::signal_dark()` carrying ticket 01's concrete values, and a
   feature-gated `egui` adapter (`EguiTheme::apply`) as the sole styling entry point; `just check`
   passes in full (99.47% coverage).
+- [Author and wire the styling ast-grep lint](tickets/04-author-and-wire-the-styling-lint.md):
+  `no-raw-egui-color` and `no-raw-egui-style-literals` added under `lint/ast-grep/` per ticket 02's
+  spec, with test fixtures; already live in `just check-repo` via the existing `sgconfig.yml`
+  wiring — no new plumbing needed. Deliberately fails on `life-dashboard`'s 3 existing
+  `Color32::RED` sites until ticket 6 migrates them.
 
 ## Not yet specified
 
