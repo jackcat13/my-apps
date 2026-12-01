@@ -52,11 +52,13 @@ the minimal `gui` app shell needed to run it, ready to hand off to an implementa
   matching; nouns with a known `gender` require the correct article in `EnToDe` answers; Outcome
   always shows the full accepted-answer list; explicit "Next" action and a persistent "Stop"
   button; concrete `VocabularyEntry`/`Prompt`/`Answer`/`Outcome`/`Gender` types.
+- [Prototype level-picker + Drill screen UI/behavior](tickets/05-level-picker-drill-ui-prototype.md):
+  Grid & Card shape — level picker as a 2×3 grid of level tiles; Drill screen's Prompt/Answer in
+  a centered card that tints green/red on Outcome, with a separate "Next ▸" button appearing
+  only once answered, and an always-visible "Stop" button pinned top-left, independent of it.
 
 ## Not yet specified
 
-- How the ticket resolutions get compiled into one final handoff spec document — revisit once
-  tickets 01–05 close.
 - Edge cases: a CEFR level with too few eligible words, an empty vocabulary set.
 - Accessibility / keyboard-only interaction for the GUI.
 
