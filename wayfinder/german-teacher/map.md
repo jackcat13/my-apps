@@ -1,8 +1,11 @@
 ---
 label: wayfinder:map
 title: German Teacher — Vocabulary Drill Spec
-status: open
+status: closed
 ---
+
+**Destination reached.** The compiled, implementation-ready spec has been handed off as
+[German Teacher — Vocabulary Drill: implementation handoff spec](https://github.com/jackcat13/my-apps/issues/22).
 
 ## Destination
 
