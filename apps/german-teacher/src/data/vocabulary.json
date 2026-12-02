@@ -1,0 +1,2619 @@
+[
+  {
+    "german": "aber",
+    "translations": [
+      "nonetheless, nevertheless"
+    ],
+    "level": "A1",
+    "part_of_speech": "adv",
+    "gender": null
+  },
+  {
+    "german": "abfahren",
+    "translations": [
+      "to depart, to leave",
+      "to carry off, to remove"
+    ],
+    "level": "A1",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "Abfahrt",
+    "translations": [
+      "departure (of a land or water vehicle)",
+      "slope, piste"
+    ],
+    "level": "A1",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "abgeben",
+    "translations": [
+      "to turn in",
+      "to sell (cheaply or at a reduced price)"
+    ],
+    "level": "A1",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "Absender",
+    "translations": [
+      "sender",
+      "return address (on a letter etc.)"
+    ],
+    "level": "A1",
+    "part_of_speech": "noun",
+    "gender": "Der"
+  },
+  {
+    "german": "Adresse",
+    "translations": [
+      "address"
+    ],
+    "level": "A1",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "allein",
+    "translations": [
+      "alone"
+    ],
+    "level": "A1",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "also",
+    "translations": [
+      "thus, in this way"
+    ],
+    "level": "A1",
+    "part_of_speech": "adv",
+    "gender": null
+  },
+  {
+    "german": "alt",
+    "translations": [
+      "old",
+      "ancient"
+    ],
+    "level": "A1",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "Alter",
+    "translations": [
+      "age, old age",
+      "antiquity"
+    ],
+    "level": "A1",
+    "part_of_speech": "noun",
+    "gender": "Das"
+  },
+  {
+    "german": "an",
+    "translations": [
+      "onward; on"
+    ],
+    "level": "A1",
+    "part_of_speech": "adv",
+    "gender": null
+  },
+  {
+    "german": "anbieten",
+    "translations": [
+      "to offer, to provide",
+      "to offer for sale or rent"
+    ],
+    "level": "A1",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "Angebot",
+    "translations": [
+      "offer, proposition",
+      "supply (as in supply and demand)"
+    ],
+    "level": "A1",
+    "part_of_speech": "noun",
+    "gender": "Das"
+  },
+  {
+    "german": "anfangen",
+    "translations": [
+      "to begin; to commence",
+      "to start"
+    ],
+    "level": "A1",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "anklicken",
+    "translations": [
+      "to click on (with a mouse)"
+    ],
+    "level": "A1",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "ankommen",
+    "translations": [
+      "to arrive",
+      "to depend"
+    ],
+    "level": "A1",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "Ankunft",
+    "translations": [
+      "arrival"
+    ],
+    "level": "A1",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "anmachen",
+    "translations": [
+      "to dress (a salad)"
+    ],
+    "level": "A1",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "Anmeldung",
+    "translations": [
+      "application",
+      "announcement, booking, registration"
+    ],
+    "level": "A1",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "Anrede",
+    "translations": [
+      "a (short) speech to someone"
+    ],
+    "level": "A1",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "Anruf",
+    "translations": [
+      "a call, a holler",
+      "a (phone) call"
+    ],
+    "level": "A1",
+    "part_of_speech": "noun",
+    "gender": "Der"
+  },
+  {
+    "german": "Anrufbeantworter",
+    "translations": [
+      "answering machine",
+      "voicemail"
+    ],
+    "level": "A1",
+    "part_of_speech": "noun",
+    "gender": "Der"
+  },
+  {
+    "german": "Ansage",
+    "translations": [
+      "announcement"
+    ],
+    "level": "A1",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "Anschluss",
+    "translations": [
+      "connection, joining",
+      "annexation"
+    ],
+    "level": "A1",
+    "part_of_speech": "noun",
+    "gender": "Der"
+  },
+  {
+    "german": "antworten",
+    "translations": [
+      "to answer, to reply"
+    ],
+    "level": "A1",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "Antwort",
+    "translations": [
+      "answer"
+    ],
+    "level": "A1",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "Anzeige",
+    "translations": [
+      "display (of a technical device)"
+    ],
+    "level": "A1",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "Apartment",
+    "translations": [
+      "apartment"
+    ],
+    "level": "A1",
+    "part_of_speech": "noun",
+    "gender": "Das"
+  },
+  {
+    "german": "Apfel",
+    "translations": [
+      "apple (fruit)",
+      "apple tree"
+    ],
+    "level": "A1",
+    "part_of_speech": "noun",
+    "gender": "Der"
+  },
+  {
+    "german": "Appetit",
+    "translations": [
+      "appetite"
+    ],
+    "level": "A1",
+    "part_of_speech": "noun",
+    "gender": "Der"
+  },
+  {
+    "german": "arbeiten",
+    "translations": [
+      "to work, execute (to set into action)",
+      "to make, produce (to create)"
+    ],
+    "level": "A1",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "Arbeit",
+    "translations": [
+      "job, task, assignment",
+      "effort, work, human expenditure"
+    ],
+    "level": "A1",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "Arbeitsplatz",
+    "translations": [
+      "workplace",
+      "place of employment"
+    ],
+    "level": "A1",
+    "part_of_speech": "noun",
+    "gender": "Der"
+  },
+  {
+    "german": "Arm",
+    "translations": [
+      "an arm",
+      "anything that resembles an arm"
+    ],
+    "level": "A1",
+    "part_of_speech": "noun",
+    "gender": "Der"
+  },
+  {
+    "german": "auch",
+    "translations": [
+      "Used for emphasis.",
+      "Used for emphasis."
+    ],
+    "level": "A1",
+    "part_of_speech": "adv",
+    "gender": null
+  },
+  {
+    "german": "auf",
+    "translations": [
+      "open"
+    ],
+    "level": "A1",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "aufstehen",
+    "translations": [
+      "to rest (on something)",
+      "to be open (to not be closed or shut)"
+    ],
+    "level": "A1",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "Aufzug",
+    "translations": [
+      "winding (of a watch)",
+      "act"
+    ],
+    "level": "A1",
+    "part_of_speech": "noun",
+    "gender": "Der"
+  },
+  {
+    "german": "Auge",
+    "translations": [
+      "eye",
+      "germ, bud; eye (potato)"
+    ],
+    "level": "A1",
+    "part_of_speech": "noun",
+    "gender": "Das"
+  },
+  {
+    "german": "aus",
+    "translations": [
+      "out",
+      "ago"
+    ],
+    "level": "A1",
+    "part_of_speech": "adv",
+    "gender": null
+  },
+  {
+    "german": "Ausflug",
+    "translations": [
+      "excursion, outing, short trip"
+    ],
+    "level": "A1",
+    "part_of_speech": "noun",
+    "gender": "Der"
+  },
+  {
+    "german": "ausfüllen",
+    "translations": [
+      "to fill in or fill out (a form)"
+    ],
+    "level": "A1",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "Ausgang",
+    "translations": [
+      "exit (passage from inside to outside)",
+      "output"
+    ],
+    "level": "A1",
+    "part_of_speech": "noun",
+    "gender": "Der"
+  },
+  {
+    "german": "Auskunft",
+    "translations": [
+      "enquiry",
+      "information"
+    ],
+    "level": "A1",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "Ausland",
+    "translations": [
+      "foreign countries (collectively), abroad"
+    ],
+    "level": "A1",
+    "part_of_speech": "noun",
+    "gender": "Das"
+  },
+  {
+    "german": "ausländisch",
+    "translations": [
+      "foreign"
+    ],
+    "level": "A1",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "ausmachen",
+    "translations": [
+      "to turn off, switch off",
+      "to put out, to extinguish"
+    ],
+    "level": "A1",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "Aussage",
+    "translations": [
+      "proposition",
+      "statement, claim"
+    ],
+    "level": "A1",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "aussehen",
+    "translations": [
+      "to look, seem",
+      "to look, seem"
+    ],
+    "level": "A1",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "aussteigen",
+    "translations": [
+      "to exit, get off (especially a vehicle)",
+      "to phase out, to back out, to bail out"
+    ],
+    "level": "A1",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "Auto",
+    "translations": [
+      "car"
+    ],
+    "level": "A1",
+    "part_of_speech": "noun",
+    "gender": "Das"
+  },
+  {
+    "german": "automatisch",
+    "translations": [
+      "automatic"
+    ],
+    "level": "A1",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "Baby",
+    "translations": [
+      "baby (infant)",
+      "baby (term of endearment for a lover)"
+    ],
+    "level": "A1",
+    "part_of_speech": "noun",
+    "gender": "Das"
+  },
+  {
+    "german": "Bäckerei",
+    "translations": [
+      "bakery, baker’s, bakehouse, bakeshop",
+      "biscuits, small pastry"
+    ],
+    "level": "A1",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "Bad",
+    "translations": [
+      "bath",
+      "bathroom"
+    ],
+    "level": "A1",
+    "part_of_speech": "noun",
+    "gender": "Das"
+  },
+  {
+    "german": "Bahn",
+    "translations": [
+      "route, trail",
+      "railway/railroad or rail transport"
+    ],
+    "level": "A1",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "Bahnsteig",
+    "translations": [
+      "train platform"
+    ],
+    "level": "A1",
+    "part_of_speech": "noun",
+    "gender": "Der"
+  },
+  {
+    "german": "bald",
+    "translations": [
+      "soon (near in time)"
+    ],
+    "level": "A1",
+    "part_of_speech": "adv",
+    "gender": null
+  },
+  {
+    "german": "Banane",
+    "translations": [
+      "banana (fruit or tree)"
+    ],
+    "level": "A1",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "Bank",
+    "translations": [
+      "bench (which people sit on); pew",
+      "substitutes' bench"
+    ],
+    "level": "A1",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "aber",
+    "translations": [
+      "nonetheless, nevertheless"
+    ],
+    "level": "A2",
+    "part_of_speech": "adv",
+    "gender": null
+  },
+  {
+    "german": "abgeben",
+    "translations": [
+      "to turn in",
+      "to sell (cheaply or at a reduced price)"
+    ],
+    "level": "A2",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "abschließen",
+    "translations": [
+      "to shut off",
+      "to lock; to seal off"
+    ],
+    "level": "A2",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "Adresse",
+    "translations": [
+      "address"
+    ],
+    "level": "A2",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "Ahnung",
+    "translations": [
+      "anticipation, inkling",
+      "clue, idea, notion"
+    ],
+    "level": "A2",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "aktiv",
+    "translations": [
+      "active",
+      "active"
+    ],
+    "level": "A2",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "aktuell",
+    "translations": [
+      "recent",
+      "up-to-date"
+    ],
+    "level": "A2",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "allein",
+    "translations": [
+      "alone"
+    ],
+    "level": "A2",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "also",
+    "translations": [
+      "thus, in this way"
+    ],
+    "level": "A2",
+    "part_of_speech": "adv",
+    "gender": null
+  },
+  {
+    "german": "alt",
+    "translations": [
+      "old",
+      "ancient"
+    ],
+    "level": "A2",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "Ampel",
+    "translations": [
+      "traffic light"
+    ],
+    "level": "A2",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "an",
+    "translations": [
+      "onward; on"
+    ],
+    "level": "A2",
+    "part_of_speech": "adv",
+    "gender": null
+  },
+  {
+    "german": "anbieten",
+    "translations": [
+      "to offer, to provide",
+      "to offer for sale or rent"
+    ],
+    "level": "A2",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "Angebot",
+    "translations": [
+      "offer, proposition",
+      "supply (as in supply and demand)"
+    ],
+    "level": "A2",
+    "part_of_speech": "noun",
+    "gender": "Das"
+  },
+  {
+    "german": "ändern",
+    "translations": [
+      "to change, to alter",
+      "to change, to vary"
+    ],
+    "level": "A2",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "anders",
+    "translations": [
+      "different, differently",
+      "else"
+    ],
+    "level": "A2",
+    "part_of_speech": "adv",
+    "gender": null
+  },
+  {
+    "german": "anfangen",
+    "translations": [
+      "to begin; to commence",
+      "to start"
+    ],
+    "level": "A2",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "Angst",
+    "translations": [
+      "fear; fright; anxiety"
+    ],
+    "level": "A2",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "ankommen",
+    "translations": [
+      "to arrive",
+      "to depend"
+    ],
+    "level": "A2",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "Ankunft",
+    "translations": [
+      "arrival"
+    ],
+    "level": "A2",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "anmachen",
+    "translations": [
+      "to dress (a salad)"
+    ],
+    "level": "A2",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "Anmeldung",
+    "translations": [
+      "application",
+      "announcement, booking, registration"
+    ],
+    "level": "A2",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "Anrufbeantworter",
+    "translations": [
+      "answering machine",
+      "voicemail"
+    ],
+    "level": "A2",
+    "part_of_speech": "noun",
+    "gender": "Der"
+  },
+  {
+    "german": "Anruf",
+    "translations": [
+      "a call, a holler",
+      "a (phone) call"
+    ],
+    "level": "A2",
+    "part_of_speech": "noun",
+    "gender": "Der"
+  },
+  {
+    "german": "Anschluss",
+    "translations": [
+      "connection, joining",
+      "annexation"
+    ],
+    "level": "A2",
+    "part_of_speech": "noun",
+    "gender": "Der"
+  },
+  {
+    "german": "antworten",
+    "translations": [
+      "to answer, to reply"
+    ],
+    "level": "A2",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "Antwort",
+    "translations": [
+      "answer"
+    ],
+    "level": "A2",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "Anzeige",
+    "translations": [
+      "display (of a technical device)"
+    ],
+    "level": "A2",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "Anzug",
+    "translations": [
+      "suit (of clothes), outfit",
+      "approach, gathering (of weather)"
+    ],
+    "level": "A2",
+    "part_of_speech": "noun",
+    "gender": "Der"
+  },
+  {
+    "german": "Apfel",
+    "translations": [
+      "apple (fruit)",
+      "apple tree"
+    ],
+    "level": "A2",
+    "part_of_speech": "noun",
+    "gender": "Der"
+  },
+  {
+    "german": "Apotheke",
+    "translations": [
+      "pharmacy"
+    ],
+    "level": "A2",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "arbeiten",
+    "translations": [
+      "to work, execute (to set into action)",
+      "to make, produce (to create)"
+    ],
+    "level": "A2",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "Arbeit",
+    "translations": [
+      "job, task, assignment",
+      "effort, work, human expenditure"
+    ],
+    "level": "A2",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "arm",
+    "translations": [
+      "poor (having little money)",
+      "poor (to be pitied)"
+    ],
+    "level": "A2",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "Arm",
+    "translations": [
+      "an arm",
+      "anything that resembles an arm"
+    ],
+    "level": "A2",
+    "part_of_speech": "noun",
+    "gender": "Der"
+  },
+  {
+    "german": "Artikel",
+    "translations": [
+      "article",
+      "article, item, ware"
+    ],
+    "level": "A2",
+    "part_of_speech": "noun",
+    "gender": "Der"
+  },
+  {
+    "german": "auch",
+    "translations": [
+      "Used for emphasis.",
+      "Used for emphasis."
+    ],
+    "level": "A2",
+    "part_of_speech": "adv",
+    "gender": null
+  },
+  {
+    "german": "auf",
+    "translations": [
+      "open"
+    ],
+    "level": "A2",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "aufhören",
+    "translations": [
+      "to stop; to quit; to cease",
+      "to stop talking about something"
+    ],
+    "level": "A2",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "aufmachen",
+    "translations": [
+      "to open (a container, a door or window)",
+      "to open for business"
+    ],
+    "level": "A2",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "aufpassen",
+    "translations": [
+      "to watch out, to be alert",
+      "to look after, to take care of"
+    ],
+    "level": "A2",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "aufräumen",
+    "translations": [
+      "to tidy up"
+    ],
+    "level": "A2",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "aufstehen",
+    "translations": [
+      "to rest (on something)",
+      "to be open (to not be closed or shut)"
+    ],
+    "level": "A2",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "Aufzug",
+    "translations": [
+      "winding (of a watch)",
+      "act"
+    ],
+    "level": "A2",
+    "part_of_speech": "noun",
+    "gender": "Der"
+  },
+  {
+    "german": "Auge",
+    "translations": [
+      "eye",
+      "germ, bud; eye (potato)"
+    ],
+    "level": "A2",
+    "part_of_speech": "noun",
+    "gender": "Das"
+  },
+  {
+    "german": "aus",
+    "translations": [
+      "out",
+      "ago"
+    ],
+    "level": "A2",
+    "part_of_speech": "adv",
+    "gender": null
+  },
+  {
+    "german": "Ausflug",
+    "translations": [
+      "excursion, outing, short trip"
+    ],
+    "level": "A2",
+    "part_of_speech": "noun",
+    "gender": "Der"
+  },
+  {
+    "german": "ausfüllen",
+    "translations": [
+      "to fill in or fill out (a form)"
+    ],
+    "level": "A2",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "Ausgang",
+    "translations": [
+      "exit (passage from inside to outside)",
+      "output"
+    ],
+    "level": "A2",
+    "part_of_speech": "noun",
+    "gender": "Der"
+  },
+  {
+    "german": "ausgeben",
+    "translations": [
+      "to spend, to expend; to pay out",
+      "to dispense"
+    ],
+    "level": "A2",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "ausgehen",
+    "translations": [
+      "to measure a distance by pacing"
+    ],
+    "level": "A2",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "Auskunft",
+    "translations": [
+      "enquiry",
+      "information"
+    ],
+    "level": "A2",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "ausmachen",
+    "translations": [
+      "to turn off, switch off",
+      "to put out, to extinguish"
+    ],
+    "level": "A2",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "aussehen",
+    "translations": [
+      "to look, seem",
+      "to look, seem"
+    ],
+    "level": "A2",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "außerdem",
+    "translations": [
+      "in addition; furthermore, besides"
+    ],
+    "level": "A2",
+    "part_of_speech": "adv",
+    "gender": null
+  },
+  {
+    "german": "außerhalb",
+    "translations": [
+      "outside, beyond",
+      "outside"
+    ],
+    "level": "A2",
+    "part_of_speech": "adv",
+    "gender": null
+  },
+  {
+    "german": "aussteigen",
+    "translations": [
+      "to exit, get off (especially a vehicle)",
+      "to phase out, to back out, to bail out"
+    ],
+    "level": "A2",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "Ausstellung",
+    "translations": [
+      "exhibition"
+    ],
+    "level": "A2",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "austragen",
+    "translations": [
+      "to take someone or something off a list",
+      "to bear a child until birth, to gestate"
+    ],
+    "level": "A2",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "Auto",
+    "translations": [
+      "car"
+    ],
+    "level": "A2",
+    "part_of_speech": "noun",
+    "gender": "Das"
+  },
+  {
+    "german": "abschreiben",
+    "translations": [
+      "to transcribe, copy (reproduce writing)",
+      "to plagiarize, copy"
+    ],
+    "level": "B1",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "ablehnen",
+    "translations": [
+      "to decline, refuse, reject, turn down"
+    ],
+    "level": "B1",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "abbiegen",
+    "translations": [
+      "to turn, to turn off",
+      "to fold (metal)"
+    ],
+    "level": "B1",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "Abbildung",
+    "translations": [
+      "mapping"
+    ],
+    "level": "B1",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "Abenteuer",
+    "translations": [
+      "adventure"
+    ],
+    "level": "B1",
+    "part_of_speech": "noun",
+    "gender": "Das"
+  },
+  {
+    "german": "abmachen",
+    "translations": [
+      "to remove, to take off, to unfasten",
+      "to dress"
+    ],
+    "level": "B1",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "abnehmen",
+    "translations": [
+      "to amputate (a limb)",
+      "to pick up (the phone)"
+    ],
+    "level": "B1",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "aber",
+    "translations": [
+      "nonetheless, nevertheless"
+    ],
+    "level": "B1",
+    "part_of_speech": "adv",
+    "gender": null
+  },
+  {
+    "german": "abfahren",
+    "translations": [
+      "to depart, to leave",
+      "to carry off, to remove"
+    ],
+    "level": "B1",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "absagen",
+    "translations": [
+      "to decline"
+    ],
+    "level": "B1",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "Abschluss",
+    "translations": [
+      "exclusion",
+      "end (finish)"
+    ],
+    "level": "B1",
+    "part_of_speech": "noun",
+    "gender": "Der"
+  },
+  {
+    "german": "Abschnitt",
+    "translations": [
+      "section (cutting)",
+      "paragraph"
+    ],
+    "level": "B1",
+    "part_of_speech": "noun",
+    "gender": "Der"
+  },
+  {
+    "german": "Absender",
+    "translations": [
+      "sender",
+      "return address (on a letter etc.)"
+    ],
+    "level": "B1",
+    "part_of_speech": "noun",
+    "gender": "Der"
+  },
+  {
+    "german": "Absicht",
+    "translations": [
+      "intention",
+      "intent"
+    ],
+    "level": "B1",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "Abfahrt",
+    "translations": [
+      "departure (of a land or water vehicle)",
+      "slope, piste"
+    ],
+    "level": "B1",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "Abfall",
+    "translations": [
+      "waste, garbage, rubbish, litter",
+      "decrease, decline, drop"
+    ],
+    "level": "B1",
+    "part_of_speech": "noun",
+    "gender": "Der"
+  },
+  {
+    "german": "abgeben",
+    "translations": [
+      "to turn in",
+      "to sell (cheaply or at a reduced price)"
+    ],
+    "level": "B1",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "abhängen",
+    "translations": [
+      "to depend (as a necessary condition)",
+      "to hang out"
+    ],
+    "level": "B1",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "abhängig",
+    "translations": [
+      "dependent",
+      "addicted"
+    ],
+    "level": "B1",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "abheben",
+    "translations": [
+      "to lift off",
+      "to lift off"
+    ],
+    "level": "B1",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "absolut",
+    "translations": [
+      "absolute"
+    ],
+    "level": "B1",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "abstimmen",
+    "translations": [
+      "to vote"
+    ],
+    "level": "B1",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "Abteilung",
+    "translations": [
+      "department",
+      "division"
+    ],
+    "level": "B1",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "abwärts",
+    "translations": [
+      "downwards, downhill",
+      "downstream"
+    ],
+    "level": "B1",
+    "part_of_speech": "adv",
+    "gender": null
+  },
+  {
+    "german": "abwesend",
+    "translations": [
+      "absent (being away from a place)"
+    ],
+    "level": "B1",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "achten",
+    "translations": [
+      "to care about, to pay attention to",
+      "to keep an eye on"
+    ],
+    "level": "B1",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "Adresse",
+    "translations": [
+      "address"
+    ],
+    "level": "B1",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "ähnlich",
+    "translations": [
+      "similar, alike, resembling"
+    ],
+    "level": "B1",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "Ahnung",
+    "translations": [
+      "anticipation, inkling",
+      "clue, idea, notion"
+    ],
+    "level": "B1",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "Aktion",
+    "translations": [
+      "sales campaign",
+      "action, activity"
+    ],
+    "level": "B1",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "aktiv",
+    "translations": [
+      "active",
+      "active"
+    ],
+    "level": "B1",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "Aktivität",
+    "translations": [
+      "activity"
+    ],
+    "level": "B1",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "aktuell",
+    "translations": [
+      "recent",
+      "up-to-date"
+    ],
+    "level": "B1",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "also",
+    "translations": [
+      "thus, in this way"
+    ],
+    "level": "B1",
+    "part_of_speech": "adv",
+    "gender": null
+  },
+  {
+    "german": "Alarm",
+    "translations": [
+      "alert, alarm"
+    ],
+    "level": "B1",
+    "part_of_speech": "noun",
+    "gender": "Der"
+  },
+  {
+    "german": "Alkohol",
+    "translations": [
+      "alcohol, ethanol (substance)"
+    ],
+    "level": "B1",
+    "part_of_speech": "noun",
+    "gender": "Der"
+  },
+  {
+    "german": "allein",
+    "translations": [
+      "alone"
+    ],
+    "level": "B1",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "allerdings",
+    "translations": [
+      "but, however",
+      "indeed!"
+    ],
+    "level": "B1",
+    "part_of_speech": "adv",
+    "gender": null
+  },
+  {
+    "german": "Alter",
+    "translations": [
+      "age, old age",
+      "antiquity"
+    ],
+    "level": "B1",
+    "part_of_speech": "noun",
+    "gender": "Das"
+  },
+  {
+    "german": "Altenheim",
+    "translations": [
+      "retirement home, old folks' home"
+    ],
+    "level": "B1",
+    "part_of_speech": "noun",
+    "gender": "Das"
+  },
+  {
+    "german": "Altersheim",
+    "translations": [
+      "retirement home"
+    ],
+    "level": "B1",
+    "part_of_speech": "noun",
+    "gender": "Das"
+  },
+  {
+    "german": "alternativ",
+    "translations": [
+      "alternative"
+    ],
+    "level": "B1",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "Alternative",
+    "translations": [
+      "alternative",
+      "option, choice"
+    ],
+    "level": "B1",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "Ampel",
+    "translations": [
+      "traffic light"
+    ],
+    "level": "B1",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "Amt",
+    "translations": [
+      "mass; office"
+    ],
+    "level": "B1",
+    "part_of_speech": "noun",
+    "gender": "Das"
+  },
+  {
+    "german": "an",
+    "translations": [
+      "onward; on"
+    ],
+    "level": "B1",
+    "part_of_speech": "adv",
+    "gender": null
+  },
+  {
+    "german": "Alltag",
+    "translations": [
+      "everyday life, daily routine"
+    ],
+    "level": "B1",
+    "part_of_speech": "noun",
+    "gender": "Der"
+  },
+  {
+    "german": "analysieren",
+    "translations": [
+      "to analyze"
+    ],
+    "level": "B1",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "anbieten",
+    "translations": [
+      "to offer, to provide",
+      "to offer for sale or rent"
+    ],
+    "level": "B1",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "Anbieter",
+    "translations": [
+      "provider",
+      "vendor"
+    ],
+    "level": "B1",
+    "part_of_speech": "noun",
+    "gender": "Der"
+  },
+  {
+    "german": "Angebot",
+    "translations": [
+      "offer, proposition",
+      "supply (as in supply and demand)"
+    ],
+    "level": "B1",
+    "part_of_speech": "noun",
+    "gender": "Das"
+  },
+  {
+    "german": "andererseits",
+    "translations": [
+      "on the other hand"
+    ],
+    "level": "B1",
+    "part_of_speech": "adv",
+    "gender": null
+  },
+  {
+    "german": "ändern",
+    "translations": [
+      "to change, to alter",
+      "to change, to vary"
+    ],
+    "level": "B1",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "Änderung",
+    "translations": [
+      "change, modification"
+    ],
+    "level": "B1",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "anders",
+    "translations": [
+      "different, differently",
+      "else"
+    ],
+    "level": "B1",
+    "part_of_speech": "adv",
+    "gender": null
+  },
+  {
+    "german": "anfangen",
+    "translations": [
+      "to begin; to commence",
+      "to start"
+    ],
+    "level": "B1",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "anfangs",
+    "translations": [
+      "initially, at the beginning"
+    ],
+    "level": "B1",
+    "part_of_speech": "adv",
+    "gender": null
+  },
+  {
+    "german": "angeben",
+    "translations": [
+      "to indicate, specify",
+      "to indicate, specify"
+    ],
+    "level": "B1",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "Angabe",
+    "translations": [
+      "service",
+      "information attached to a verb"
+    ],
+    "level": "B1",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "angenehm",
+    "translations": [
+      "pleasant, pleasing"
+    ],
+    "level": "B1",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "Verantwortung",
+    "translations": [
+      "responsibility"
+    ],
+    "level": "B2",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "Entwicklung",
+    "translations": [
+      "evolution",
+      "development"
+    ],
+    "level": "B2",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "Beziehung",
+    "translations": [
+      "relation, relationship, connection",
+      "romantic relationship"
+    ],
+    "level": "B2",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "Umwelt",
+    "translations": [
+      "environment; milieu; surroundings",
+      "environment; ecosystem"
+    ],
+    "level": "B2",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "Wirtschaft",
+    "translations": [
+      "economy",
+      "inn, pub"
+    ],
+    "level": "B2",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "Gesellschaft",
+    "translations": [
+      "company (group of people)"
+    ],
+    "level": "B2",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "Bedeutung",
+    "translations": [
+      "meaning, sense",
+      "meaning, significance, importance"
+    ],
+    "level": "B2",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "Entscheidung",
+    "translations": [
+      "decision"
+    ],
+    "level": "B2",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "Voraussetzung",
+    "translations": [
+      "requirement, prerequisite",
+      "postulate, presupposition"
+    ],
+    "level": "B2",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "Zusammenhang",
+    "translations": [
+      "coherence, cohesion",
+      "context"
+    ],
+    "level": "B2",
+    "part_of_speech": "noun",
+    "gender": "Der"
+  },
+  {
+    "german": "Verhandlung",
+    "translations": [
+      "negotiation",
+      "hearing, trial"
+    ],
+    "level": "B2",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "Vereinbarung",
+    "translations": [
+      "agreement, arrangement",
+      "booking (e.g., of an appointment)"
+    ],
+    "level": "B2",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "Verlauf",
+    "translations": [
+      "course (of a border, etc.)",
+      "course, progress, development"
+    ],
+    "level": "B2",
+    "part_of_speech": "noun",
+    "gender": "Der"
+  },
+  {
+    "german": "behaupten",
+    "translations": [
+      "to claim, maintain, assert",
+      "to stand one's ground"
+    ],
+    "level": "B2",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "ermöglichen",
+    "translations": [
+      "to make possible"
+    ],
+    "level": "B2",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "verursachen",
+    "translations": [
+      "to cause, to induce"
+    ],
+    "level": "B2",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "beeinflussen",
+    "translations": [
+      "to influence"
+    ],
+    "level": "B2",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "gewährleisten",
+    "translations": [
+      "to ensure",
+      "to guarantee"
+    ],
+    "level": "B2",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "effizient",
+    "translations": [
+      "efficient"
+    ],
+    "level": "B2",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "ausreichend",
+    "translations": [
+      "sufficient, enough, adequate"
+    ],
+    "level": "B2",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "widersprüchlich",
+    "translations": [
+      "contradictory",
+      "conflicting"
+    ],
+    "level": "B2",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "zuverlässig",
+    "translations": [
+      "reliable, dependable, trustworthy"
+    ],
+    "level": "B2",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "dringend",
+    "translations": [
+      "urgent"
+    ],
+    "level": "B2",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "erheblich",
+    "translations": [
+      "considerable, substantial, significant"
+    ],
+    "level": "B2",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "vorwiegend",
+    "translations": [
+      "predominantly"
+    ],
+    "level": "B2",
+    "part_of_speech": "adv",
+    "gender": null
+  },
+  {
+    "german": "ausdrücklich",
+    "translations": [
+      "explicit, express"
+    ],
+    "level": "B2",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "allerdings",
+    "translations": [
+      "but, however",
+      "indeed!"
+    ],
+    "level": "B2",
+    "part_of_speech": "adv",
+    "gender": null
+  },
+  {
+    "german": "dennoch",
+    "translations": [
+      "anyhow, however"
+    ],
+    "level": "B2",
+    "part_of_speech": "adv",
+    "gender": null
+  },
+  {
+    "german": "folglich",
+    "translations": [
+      "thus, therefore, consequently, hence"
+    ],
+    "level": "B2",
+    "part_of_speech": "adv",
+    "gender": null
+  },
+  {
+    "german": "zunehmend",
+    "translations": [
+      "increasing, growing, mounting"
+    ],
+    "level": "B2",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "vielfältig",
+    "translations": [
+      "diverse, varied",
+      "manifold"
+    ],
+    "level": "B2",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "Gegebenheit",
+    "translations": [
+      "condition, situation",
+      "fact, datum"
+    ],
+    "level": "C1",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "Tragweite",
+    "translations": [
+      "reach",
+      "momentousness, importance"
+    ],
+    "level": "C1",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "Vorbehalt",
+    "translations": [
+      "caveat"
+    ],
+    "level": "C1",
+    "part_of_speech": "noun",
+    "gender": "Der"
+  },
+  {
+    "german": "Zugeständnis",
+    "translations": [
+      "concessions"
+    ],
+    "level": "C1",
+    "part_of_speech": "noun",
+    "gender": "Das"
+  },
+  {
+    "german": "Hintergrund",
+    "translations": [
+      "background"
+    ],
+    "level": "C1",
+    "part_of_speech": "noun",
+    "gender": "Der"
+  },
+  {
+    "german": "Maßstab",
+    "translations": [
+      "measuring rod, yardstick, rule",
+      "scale (of a map, model)"
+    ],
+    "level": "C1",
+    "part_of_speech": "noun",
+    "gender": "Der"
+  },
+  {
+    "german": "Verflechtung",
+    "translations": [
+      "interconnection"
+    ],
+    "level": "C1",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "Gleichgewicht",
+    "translations": [
+      "equilibrium",
+      "balance, poise"
+    ],
+    "level": "C1",
+    "part_of_speech": "noun",
+    "gender": "Das"
+  },
+  {
+    "german": "Wahrnehmung",
+    "translations": [
+      "perception"
+    ],
+    "level": "C1",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "einräumen",
+    "translations": [
+      "to grant, concede, admit",
+      "to put, to place"
+    ],
+    "level": "C1",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "veranschaulichen",
+    "translations": [
+      "to illustrate, to exemplify"
+    ],
+    "level": "C1",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "verankern",
+    "translations": [
+      "to anchor"
+    ],
+    "level": "C1",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "differenzieren",
+    "translations": [
+      "to differentiate"
+    ],
+    "level": "C1",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "entkräften",
+    "translations": [
+      "to refute"
+    ],
+    "level": "C1",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "unumgänglich",
+    "translations": [
+      "essential; inevitable"
+    ],
+    "level": "C1",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "fragwürdig",
+    "translations": [
+      "questionable (inviting doubt or inquiry)"
+    ],
+    "level": "C1",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "gravierend",
+    "translations": [
+      "grave, serious"
+    ],
+    "level": "C1",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "nuanciert",
+    "translations": [
+      "nuanced"
+    ],
+    "level": "C1",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "paradox",
+    "translations": [
+      "paradoxical"
+    ],
+    "level": "C1",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "unabdingbar",
+    "translations": [
+      "indispensable"
+    ],
+    "level": "C1",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "mithin",
+    "translations": [
+      "thus, so, accordingly, consequently"
+    ],
+    "level": "C1",
+    "part_of_speech": "adv",
+    "gender": null
+  },
+  {
+    "german": "gleichwohl",
+    "translations": [
+      "nevertheless"
+    ],
+    "level": "C1",
+    "part_of_speech": "adv",
+    "gender": null
+  },
+  {
+    "german": "infolgedessen",
+    "translations": [
+      "consequently, hence, as a result"
+    ],
+    "level": "C1",
+    "part_of_speech": "adv",
+    "gender": null
+  },
+  {
+    "german": "unterdessen",
+    "translations": [
+      "meanwhile, in the meantime"
+    ],
+    "level": "C1",
+    "part_of_speech": "adv",
+    "gender": null
+  },
+  {
+    "german": "zumal",
+    "translations": [
+      "especially"
+    ],
+    "level": "C1",
+    "part_of_speech": "adv",
+    "gender": null
+  },
+  {
+    "german": "insofern",
+    "translations": [
+      "up to here",
+      "in that"
+    ],
+    "level": "C1",
+    "part_of_speech": "adv",
+    "gender": null
+  },
+  {
+    "german": "mitunter",
+    "translations": [
+      "now and then, occasionally"
+    ],
+    "level": "C1",
+    "part_of_speech": "adv",
+    "gender": null
+  },
+  {
+    "german": "weitreichend",
+    "translations": [
+      "far-reaching"
+    ],
+    "level": "C1",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "bezeichnenderweise",
+    "translations": [
+      "characteristically, significantly"
+    ],
+    "level": "C1",
+    "part_of_speech": "adv",
+    "gender": null
+  },
+  {
+    "german": "Diskrepanz",
+    "translations": [
+      "discrepancy (inconsistency)"
+    ],
+    "level": "C2",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "Nuance",
+    "translations": [
+      "nuance"
+    ],
+    "level": "C2",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "Ambivalenz",
+    "translations": [
+      "ambivalence"
+    ],
+    "level": "C2",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "Prämisse",
+    "translations": [
+      "premise"
+    ],
+    "level": "C2",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "Trugschluss",
+    "translations": [
+      "fallacy (false argument)",
+      "deceptive cadence, interrupted cadence"
+    ],
+    "level": "C2",
+    "part_of_speech": "noun",
+    "gender": "Der"
+  },
+  {
+    "german": "Paradigma",
+    "translations": [
+      "paradigm"
+    ],
+    "level": "C2",
+    "part_of_speech": "noun",
+    "gender": "Das"
+  },
+  {
+    "german": "Zäsur",
+    "translations": [
+      "caesura (pause or interruption)"
+    ],
+    "level": "C2",
+    "part_of_speech": "noun",
+    "gender": "Die"
+  },
+  {
+    "german": "Antagonismus",
+    "translations": [
+      "antagonism"
+    ],
+    "level": "C2",
+    "part_of_speech": "noun",
+    "gender": "Der"
+  },
+  {
+    "german": "verifizieren",
+    "translations": [
+      "to verify"
+    ],
+    "level": "C2",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "konterkarieren",
+    "translations": [
+      "to thwart"
+    ],
+    "level": "C2",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "subsumieren",
+    "translations": [
+      "to subsume"
+    ],
+    "level": "C2",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "nivellieren",
+    "translations": [
+      "to level"
+    ],
+    "level": "C2",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "antizipieren",
+    "translations": [
+      "to anticipate"
+    ],
+    "level": "C2",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "kaschieren",
+    "translations": [
+      "to cover up"
+    ],
+    "level": "C2",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "suggerieren",
+    "translations": [
+      "to suggest"
+    ],
+    "level": "C2",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "akzentuieren",
+    "translations": [
+      "to accentuate, to emphasize, to accent"
+    ],
+    "level": "C2",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "unterwandern",
+    "translations": [
+      "to infiltrate"
+    ],
+    "level": "C2",
+    "part_of_speech": "verb",
+    "gender": null
+  },
+  {
+    "german": "obsolet",
+    "translations": [
+      "obsolete"
+    ],
+    "level": "C2",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "kontrovers",
+    "translations": [
+      "controversial"
+    ],
+    "level": "C2",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "diffus",
+    "translations": [
+      "diffuse, vague, unclear"
+    ],
+    "level": "C2",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "exorbitant",
+    "translations": [
+      "exorbitant"
+    ],
+    "level": "C2",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "latent",
+    "translations": [
+      "latent"
+    ],
+    "level": "C2",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "akribisch",
+    "translations": [
+      "meticulous"
+    ],
+    "level": "C2",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "dezidiert",
+    "translations": [
+      "determined, decided"
+    ],
+    "level": "C2",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "unzulänglich",
+    "translations": [
+      "inadequate, insufficient",
+      "unreachable"
+    ],
+    "level": "C2",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "schlechterdings",
+    "translations": [
+      "plainly, absolutely, utterly"
+    ],
+    "level": "C2",
+    "part_of_speech": "adv",
+    "gender": null
+  },
+  {
+    "german": "nichtsdestotrotz",
+    "translations": [
+      "nonetheless"
+    ],
+    "level": "C2",
+    "part_of_speech": "adv",
+    "gender": null
+  },
+  {
+    "german": "gleichsam",
+    "translations": [
+      "as it were; so to speak"
+    ],
+    "level": "C2",
+    "part_of_speech": "adv",
+    "gender": null
+  },
+  {
+    "german": "freilich",
+    "translations": [
+      "however, albeit",
+      "of course, admittedly"
+    ],
+    "level": "C2",
+    "part_of_speech": "adv",
+    "gender": null
+  },
+  {
+    "german": "eklatant",
+    "translations": [
+      "striking",
+      "blatant"
+    ],
+    "level": "C2",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "eklektisch",
+    "translations": [
+      "eclectic"
+    ],
+    "level": "C2",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "immanent",
+    "translations": [
+      "immanent"
+    ],
+    "level": "C2",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "inhärent",
+    "translations": [
+      "inherent"
+    ],
+    "level": "C2",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "rudimentär",
+    "translations": [
+      "rudimentary"
+    ],
+    "level": "C2",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "singulär",
+    "translations": [
+      "strange; peculiar"
+    ],
+    "level": "C2",
+    "part_of_speech": "adj",
+    "gender": null
+  },
+  {
+    "german": "stringent",
+    "translations": [
+      "stringent",
+      "coherent (of an argument)"
+    ],
+    "level": "C2",
+    "part_of_speech": "adj",
+    "gender": null
+  }
+]

@@ -64,5 +64,6 @@ One row per project. Kind: `cli`, `web`, `gui`, `wasm`, `embedded`, `game`, `lib
 
 | Name | Path | Kind | Purpose |
 |---|---|---|---|
+| german-teacher | apps/german-teacher | gui | Endless German-English vocabulary drill |
 | life-dashboard | apps/life-dashboard | gui | Personal finance/stats dashboard |
 | design-system | crates/design-system | lib | Kind-agnostic GUI design tokens and theme, with an egui adapter |
