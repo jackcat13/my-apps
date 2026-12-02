@@ -70,4 +70,4 @@ just check apps/german-teacher  # from the repo root: the full gate, what CI run
   kaikki.org's German Wiktextract dump for real translations and noun gender. No redistributable
   CEFR-tagged B2-C2 wordlist was found, so those three levels use a hand-picked proxy headword
   list instead, with translations/gender still pulled from the same kaikki cross-reference (not
-  invented). 276 entries total (A1=60, A2=60, B1=60, B2=31, C1=29, C2=36).
+  invented). 4233 entries total (A1=607, A2=1025, B1=2505, B2=31, C1=29, C2=36).
