@@ -1,0 +1,73 @@
+# german-teacher
+
+Context for agents working in `apps/german-teacher/`. The shared rules in the root `AGENTS.md`
+and `docs/` apply too; this file only adds what's specific to this app.
+
+## Purpose
+
+Endless German-English vocabulary drill: a level picker (CEFR A1-C2) leads to a Drill screen
+that keeps drawing random word prompts in either direction until the learner stops. For the
+user only, run locally. No settings, stats or history screens; mastery tracking is session-only
+and resets on restart.
+
+## Kind and stack
+
+- Kind: gui
+- Stack guide: `docs/stacks/gui.md`
+- Deviations from `docs/stack.md` and why: `rand` (0.10.4) is added for weighted-random prompt
+  selection and direction choice. `docs/stack.md` doesn't prescribe an RNG crate yet — this is
+  the first app in the repo that needs one; `rand` isn't banned in `deny.toml`/`clippy.toml`.
+- `eframe` is pinned to `0.37.0` (matching `design-system`'s `egui = "0.37"`) and built without
+  its default `accesskit` feature, mirroring `apps/life-dashboard`'s workaround for the
+  unmaintained `zbus`/`zvariant` RUSTSEC chain `accesskit` pulls in on Linux.
+
+## Architecture
+
+`main.rs` sets up tracing and calls `german_teacher::run()`, which loads the embedded vocabulary
+(`vocab::load`) and opens a single `eframe`/`egui` window (`app::App`).
+
+- `vocab`: domain data. `Level` (A1-C2), `Gender` (der/die/das), `VocabularyEntry` (German
+  headword, English translations, level, optional gender), loaded from `src/data/vocabulary.json`
+  (embedded via `include_str!`) and given a synthetic `id` in file order at load time.
+- `drill`: pure game logic, kept free of `eframe`/`egui` so it's unit-testable without a display.
+  `Mastery` tracks session-only `(times_wrong, last_seen_tick)` per entry id. `Drill` draws a
+  weighted-random `Prompt` (weight `1 + times_wrong`, excluding the last-shown word unless it's
+  the only eligible one) with a random `Direction`, and judges an `Answer`: umlaut/case
+  insensitive, plus a definite-article check for `EnToDe` when the entry has a `Gender`.
+- `app`: the `eframe::App` shell. Owns the vocabulary, the `Mastery` map (created once at
+  startup, survives a Drill stop/restart but not an app restart) and a `Screen` that switches
+  between the level picker and the Drill screen.
+- `ui::level_picker`: a stateless free function rendering the 2x3 level grid; tiles for
+  zero-word levels are disabled via `egui`'s own `add_enabled_ui`, not hand-rolled.
+- `ui::drill_screen`: the `DrillScreen` struct (current `Drill`, in-progress answer, last
+  `Outcome`) and its card UI, tinted via `ColorRole::Success`/`Danger` once judged.
+
+Keyboard operability (Tab order, Enter/Space activation, disabled-tile greying) relies entirely
+on `egui`'s defaults; the only custom behavior is the Drill screen's answer field treating Enter
+as Submit before an `Outcome` is shown and as Next afterward.
+
+## Commands
+
+```bash
+cargo run                        # from apps/german-teacher/
+just check apps/german-teacher  # from the repo root: the full gate, what CI runs
+```
+
+## Quality settings
+
+- `ci.env`: none (defaults: `--all-features`, no extra targets, no system packages)
+- `ci.sh`: none
+- Opt-in crate-root lints (`indexing_slicing`, `arithmetic_side_effects`): none. Required if this
+  app parses untrusted input (docs/workflows/quality.md).
+
+## Notes and pitfalls
+
+<!-- Things learned while working on this app. If one turns out to be general, propose moving it to docs/. -->
+
+- `src/data/vocabulary.json` is real vocabulary, not hand-curated: A1/A2/B1 headwords come from
+  the `ilkermeliksitki/goethe-institute-wordlist` GitHub repo's CEFR wordlists (license on that
+  repo isn't explicit — revisit if this app is ever redistributed), cross-referenced against
+  kaikki.org's German Wiktextract dump for real translations and noun gender. No redistributable
+  CEFR-tagged B2-C2 wordlist was found, so those three levels use a hand-picked proxy headword
+  list instead, with translations/gender still pulled from the same kaikki cross-reference (not
+  invented). 276 entries total (A1=60, A2=60, B1=60, B2=31, C1=29, C2=36).
