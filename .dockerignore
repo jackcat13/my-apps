@@ -1,0 +1,4 @@
+# Keep the Docker build context small; mirrors .gitignore's build-output entries.
+target/
+dist/
+.git/
