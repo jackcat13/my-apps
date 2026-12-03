@@ -61,6 +61,10 @@ as Submit before an `Outcome` is shown and as Next afterward.
 cargo run                        # from apps/german-teacher/: native desktop build
 trunk serve                       # from apps/german-teacher/: browser build, live at the printed localhost URL
 just check apps/german-teacher  # from the repo root: the full gate, what CI runs
+
+# from the repo root (needs ../../crates/design-system in the build context):
+docker build -f apps/german-teacher/Dockerfile -t german-teacher-web .
+docker run --rm -p 8080:80 german-teacher-web   # open http://localhost:8080
 ```
 
 ## Quality settings
@@ -84,3 +88,12 @@ just check apps/german-teacher  # from the repo root: the full gate, what CI run
   CEFR-tagged B2-C2 wordlist was found, so those three levels use a hand-picked proxy headword
   list instead, with translations/gender still pulled from the same kaikki cross-reference (not
   invented). 4233 entries total (A1=607, A2=1025, B1=2505, B2=31, C1=29, C2=36).
+- `Dockerfile` (repo-root build context, see Commands): builds the wasm bundle and serves it from
+  nginx. Two things that don't work in a plain `rust:*-slim-bookworm` builder image, found while
+  making this: `cargo install trunk` compiles trunk from source and its link step gets
+  OOM-killed under typical Docker build memory limits (trunk pulls in a lot — an embedded web
+  server, a file watcher, an HTML/JS minifier), so the Dockerfile instead downloads the
+  `trunk-rs/trunk` GitHub release's prebuilt musl binary for `$TARGETARCH`, matching the version
+  pinned in the root `tools.txt`; and that binary (and the `wasm-bindgen`/`wasm-opt` binaries
+  trunk itself then downloads) needs a newer glibc than bookworm ships, hence `-slim-trixie`
+  instead of `-slim-bookworm` for the builder stage.
