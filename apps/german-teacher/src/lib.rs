@@ -4,18 +4,27 @@ mod app;
 mod drill;
 mod ui;
 mod vocab;
+#[cfg(target_arch = "wasm32")]
+pub mod web;
 
-use anyhow::{Context as _, Result};
-use design_system::Theme;
-use design_system::egui::EguiTheme;
+use anyhow::Context as _;
 
 use app::App;
 
-/// Runs the application: opens the main window and blocks until it closes.
-pub fn run() -> Result<()> {
-    tracing::info!("german-teacher started");
+/// Builds the app, loading the embedded vocabulary dataset.
+fn new_app() -> anyhow::Result<App> {
     let entries = vocab::load().context("failed to parse the embedded vocabulary dataset")?;
-    let app = App::new(entries);
+    Ok(App::new(entries))
+}
+
+/// Runs the application: opens the main window and blocks until it closes.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn run() -> anyhow::Result<()> {
+    use design_system::Theme;
+    use design_system::egui::EguiTheme;
+
+    tracing::info!("german-teacher started");
+    let app = new_app()?;
     let options = eframe::NativeOptions::default();
     eframe::run_native(
         "german-teacher",

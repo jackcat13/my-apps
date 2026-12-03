@@ -1,0 +1,6 @@
+# Web build config for `trunk` (apps/german-teacher/, see docs/stacks/wasm.md).
+[build]
+target = "index.html"
+dist = "dist"
+# Predictable output names (no content hash) so index.html's module import stays static.
+filehash = false
