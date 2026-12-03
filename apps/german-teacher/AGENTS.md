@@ -12,19 +12,28 @@ and resets on restart.
 
 ## Kind and stack
 
-- Kind: gui
-- Stack guide: `docs/stacks/gui.md`
+- Kind: gui, also built for `wasm32-unknown-unknown` (browser)
+- Stack guide: `docs/stacks/gui.md`, plus `docs/stacks/wasm.md` for the browser build
 - Deviations from `docs/stack.md` and why: `rand` (0.10.4) is added for weighted-random prompt
   selection and direction choice. `docs/stack.md` doesn't prescribe an RNG crate yet — this is
   the first app in the repo that needs one; `rand` isn't banned in `deny.toml`/`clippy.toml`.
 - `eframe` is pinned to `0.37.0` (matching `design-system`'s `egui = "0.37"`) and built without
   its default `accesskit` feature, mirroring `apps/life-dashboard`'s workaround for the
   unmaintained `zbus`/`zvariant` RUSTSEC chain `accesskit` pulls in on Linux.
+- This is also the first wasm app in the repo (`docs/stacks/wasm.md`, written alongside this
+  app). `eframe`'s desktop-only features (`system_fonts`, `wayland`, `x11`) are native-only
+  dependencies (`[target.'cfg(not(target_arch = "wasm32"))'.dependencies]`); the wasm32 build
+  adds `wasm-bindgen`, `wasm-bindgen-futures`, `web-sys`, `console_error_panic_hook`,
+  `tracing-wasm`, and `getrandom` (`wasm_js` feature, for `rand`'s RNG backend — see that guide's
+  "Pitfalls" for why it's in `cargo-machete`'s ignore list).
 
 ## Architecture
 
 `main.rs` sets up tracing and calls `german_teacher::run()`, which loads the embedded vocabulary
-(`vocab::load`) and opens a single `eframe`/`egui` window (`app::App`).
+(`vocab::load`) and opens a single `eframe`/`egui` window (`app::App`). This is native-only
+(`#[cfg(not(target_arch = "wasm32"))]`); the shared `new_app()` in `lib.rs` that builds `App` is
+also called by `web::WebHandle::start()`, the `wasm32` entry point the browser build's
+`index.html` drives (`docs/stacks/wasm.md`).
 
 - `vocab`: domain data. `Level` (A1-C2), `Gender` (der/die/das), `VocabularyEntry` (German
   headword, English translations, level, optional gender), loaded from `src/data/vocabulary.json`
@@ -49,13 +58,17 @@ as Submit before an `Outcome` is shown and as Next afterward.
 ## Commands
 
 ```bash
-cargo run                        # from apps/german-teacher/
+cargo run                        # from apps/german-teacher/: native desktop build
+trunk serve                       # from apps/german-teacher/: browser build, live at the printed localhost URL
 just check apps/german-teacher  # from the repo root: the full gate, what CI runs
 ```
 
 ## Quality settings
 
-- `ci.env`: none (defaults: `--all-features`, no extra targets, no system packages)
+- `ci.env`: `TARGETS="wasm32-unknown-unknown"` — adds the wasm32 clippy pass (defaults otherwise:
+  `--all-features`, no system packages). `trunk build`/`trunk serve` aren't part of the automated
+  gate (`docs/stacks/wasm.md`); run them yourself after touching `lib.rs`, `web.rs`, `index.html`
+  or `Trunk.toml`.
 - `ci.sh`: none
 - Opt-in crate-root lints (`indexing_slicing`, `arithmetic_side_effects`): none. Required if this
   app parses untrusted input (docs/workflows/quality.md).

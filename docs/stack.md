@@ -36,7 +36,7 @@ Details and patterns live in `docs/stacks/<kind>.md` once the first app of that 
 | Web backend | `axum` on `tokio`, `tower-http` |
 | Database | `sqlx` |
 | GUI (desktop) | `eframe`/`egui`, `crates/design-system` (`egui` feature) — required for all styling, `tokio` + `poll-promise` for async off the UI thread, `etcetera` for config/data dirs |
-| WASM / frontend | to decide with the first wasm app |
+| WASM / frontend | same `eframe`/`egui` stack as GUI, compiled to `wasm32-unknown-unknown` via `trunk`; see `docs/stacks/wasm.md` |
 | Embedded | to decide with the first embedded app |
 | Game | to decide with the first game |
 

@@ -6,6 +6,9 @@ rust-version = "1.100"
 description = "Endless German-English vocabulary drill"
 publish = false
 
+[lib]
+crate-type = ["cdylib", "rlib"]
+
 [dependencies]
 anyhow = "1"
 design-system = { version = "0.1.0", path = "../../crates/design-system", features = ["egui"] }
@@ -13,16 +16,35 @@ eframe = { version = "0.37.0", default-features = false, features = [
     "clipboard",
     "default_fonts",
     "links",
-    "system_fonts",
-    "wayland",
     "wgpu",
-    "x11",
 ] }
 rand = "0.10.4"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 tracing = "0.1"
+
+# Native-only: winit's desktop window backends and OS font discovery don't build for wasm32.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+eframe = { version = "0.37.0", default-features = false, features = [
+    "system_fonts",
+    "wayland",
+    "x11",
+] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# wasm32-only: browser entry point, panic reporting to the console, and a WebCrypto RNG backend
+# for `rand` (getrandom has no default backend on wasm32-unknown-unknown).
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+console_error_panic_hook = "0.1"
+getrandom = { version = "0.4", features = ["wasm_js"] }
+tracing-wasm = "0.2"
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["HtmlCanvasElement"] }
+
+# getrandom is never named directly: it's pulled in only to pick `rand`'s wasm32 RNG backend.
+[package.metadata.cargo-machete]
+ignored = ["getrandom"]
 
 # Recommended default. Profiles are per app: tune them to this app's needs.
 [profile.release]
