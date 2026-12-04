@@ -67,6 +67,18 @@ docker build -f apps/german-teacher/Dockerfile -t german-teacher-web .
 docker run --rm -p 8080:80 german-teacher-web   # open http://localhost:8080
 ```
 
+## Deployment
+
+`.github/workflows/publish-german-teacher.yml` builds the image (the same `Dockerfile` as above,
+multi-arch: `linux/amd64` + `linux/arm64`) and pushes it to Docker Hub as `jackcat13/german-teacher`,
+tagged `latest` and with the short commit SHA. It's a separate workflow from `ci.yml`
+(`docs/workflows/ci.md`: deployment is out of the quality gate's scope), triggered by a push to
+`main` touching `apps/german-teacher/` or `crates/design-system/`, or by hand
+(`workflow_dispatch`). It needs two repo secrets that aren't set by this change and must be added
+by hand (Settings → Secrets and variables → Actions, or `gh secret set`): `DOCKERHUB_USERNAME` and
+`DOCKERHUB_TOKEN` (a Docker Hub access token — Account Settings → Security on hub.docker.com —
+not the account password).
+
 ## Quality settings
 
 - `ci.env`: `TARGETS="wasm32-unknown-unknown"` — adds the wasm32 clippy pass (defaults otherwise:
