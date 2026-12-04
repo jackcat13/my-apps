@@ -70,8 +70,10 @@ docker run --rm -p 8080:80 german-teacher-web   # open http://localhost:8080
 ## Deployment
 
 `.github/workflows/publish-german-teacher.yml` builds the image (the same `Dockerfile` as above,
-multi-arch: `linux/amd64` + `linux/arm64`) and pushes it to Docker Hub as `jackcat13/german-teacher`,
-tagged `latest` and with the short commit SHA. It's a separate workflow from `ci.yml`
+multi-arch: `linux/amd64` + `linux/arm64`) and pushes it to Docker Hub as
+`<DOCKERHUB_USERNAME>/german-teacher` (the account name comes from the `DOCKERHUB_USERNAME`
+secret, not a literal in the workflow), tagged `latest` and with the short commit SHA. It's a
+separate workflow from `ci.yml`
 (`docs/workflows/ci.md`: deployment is out of the quality gate's scope), triggered by a push to
 `main` touching `apps/german-teacher/` or `crates/design-system/`, or by hand
 (`workflow_dispatch`). It needs two repo secrets that aren't set by this change and must be added
@@ -109,3 +111,10 @@ not the account password).
   pinned in the root `tools.txt`; and that binary (and the `wasm-bindgen`/`wasm-opt` binaries
   trunk itself then downloads) needs a newer glibc than bookworm ships, hence `-slim-trixie`
   instead of `-slim-bookworm` for the builder stage.
+- The builder stage is pinned to `--platform=$BUILDPLATFORM`: its output (a `trunk`-built wasm32
+  bundle) is architecture-independent, so there's no reason to let buildx run the Rust compile
+  under QEMU emulation for the `arm64` leg of the multi-arch build — that emulation was the
+  reason a push to Docker Hub took ~30 minutes. Only the final `nginx:alpine` stage varies by
+  target platform now, which is cheap (it just copies static files in). `trunk`'s own prebuilt
+  binary is picked by `$BUILDARCH` (the runner's real arch), not `$TARGETARCH`, since it has to
+  run on the build host, not the target platform.
