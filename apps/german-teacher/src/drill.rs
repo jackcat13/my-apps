@@ -18,6 +18,17 @@ pub enum Direction {
     EnToDe,
 }
 
+impl Direction {
+    /// A short "from → to" label for display, e.g. on the Drill screen's card.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::DeToEn => "German \u{2192} English",
+            Self::EnToDe => "English \u{2192} German",
+        }
+    }
+}
+
 /// A word drawn for the learner to translate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Prompt {
@@ -204,25 +215,88 @@ fn normalize(text: &str) -> String {
         .replace('ß', "ss")
 }
 
+/// Splits a translation gloss into its individually acceptable alternatives on top-level commas
+/// or semicolons (e.g. `"then, after that"` → `["then", "after that"]`, `"to shine; to gleam"` →
+/// `["to shine", "to gleam"]`), ignoring either nested inside parentheses (e.g.
+/// `"motorway (Britain, Ireland, New Zealand), freeway"` keeps the parenthesized list intact as
+/// one alternative). Many entries in `vocabulary.json` pack several valid answers into one
+/// comma- or semicolon-joined string rather than separate `translations` entries; without this
+/// split, typing any one of them alone was judged wrong because it was compared against the
+/// whole gloss.
+pub(crate) fn split_alternatives(text: &str) -> Vec<String> {
+    let mut alternatives = Vec::new();
+    let mut current = String::new();
+    let mut depth = 0i32;
+    for c in text.chars() {
+        match c {
+            '(' => {
+                depth += 1;
+                current.push(c);
+            }
+            ')' => {
+                depth -= 1;
+                current.push(c);
+            }
+            ',' | ';' if depth == 0 => {
+                alternatives.push(current.trim().to_owned());
+                current.clear();
+            }
+            _ => current.push(c),
+        }
+    }
+    alternatives.push(current.trim().to_owned());
+    alternatives.retain(|alt| !alt.is_empty());
+    alternatives
+}
+
+/// Removes top-level parenthesized asides from `text` (e.g. `"training (exercise, chiefly
+/// physical)"` → `"training"`), collapsing the surrounding whitespace. Nested parens are removed
+/// along with their enclosing one. Returns `None` if `text` has no top-level parentheses, or if
+/// stripping them would leave nothing.
+fn strip_parenthetical(text: &str) -> Option<String> {
+    let mut result = String::new();
+    let mut depth = 0i32;
+    let mut stripped_any = false;
+    for c in text.chars() {
+        match c {
+            '(' => {
+                depth += 1;
+                stripped_any = true;
+            }
+            ')' => depth -= 1,
+            _ if depth == 0 => result.push(c),
+            _ => {}
+        }
+    }
+    let collapsed = result.split_whitespace().collect::<Vec<_>>().join(" ");
+    (stripped_any && !collapsed.is_empty()).then_some(collapsed)
+}
+
 fn judge(entry: &VocabularyEntry, direction: Direction, answer: &Answer) -> Outcome {
     let trimmed = answer.0.trim();
     match direction {
         Direction::DeToEn => {
-            let normalized = normalize(trimmed);
-            let correct = entry
+            let alternatives: Vec<String> = entry
                 .translations
                 .iter()
-                .any(|t| normalize(t) == normalized);
+                .flat_map(|t| split_alternatives(t))
+                .flat_map(|alt| {
+                    // Many glosses attach a clarifying aside to an otherwise-complete answer
+                    // (e.g. "training (exercise, chiefly physical)"); accept the bare form too,
+                    // since that's what a learner actually types.
+                    let variant = strip_parenthetical(&alt);
+                    std::iter::once(alt).chain(variant)
+                })
+                .collect();
+            let normalized = normalize(trimmed);
+            let correct = alternatives.iter().any(|alt| normalize(alt) == normalized);
             Outcome {
                 correct,
-                accepted: entry.translations.clone(),
+                accepted: alternatives,
             }
         }
         Direction::EnToDe => {
-            let expected = match entry.gender {
-                Some(gender) => format!("{} {}", gender.article(), entry.german),
-                None => entry.german.clone(),
-            };
+            let expected = entry.german_with_article();
             let correct = normalize(trimmed) == normalize(&expected);
             Outcome {
                 correct,
@@ -299,6 +373,90 @@ mod tests {
     fn ss_and_eszett_are_interchangeable() {
         let e = entry(0, "Straße", &["street"], Some(Gender::Die));
         assert!(judge(&e, Direction::EnToDe, &Answer("die Strasse".to_owned())).correct);
+    }
+
+    #[test]
+    fn de_to_en_accepts_one_alternative_from_a_comma_joined_gloss() {
+        let e = entry(0, "dann", &["then, after that", "then, in that case"], None);
+        assert!(judge(&e, Direction::DeToEn, &Answer("then".to_owned())).correct);
+        assert!(judge(&e, Direction::DeToEn, &Answer("after that".to_owned())).correct);
+        assert!(judge(&e, Direction::DeToEn, &Answer("in that case".to_owned())).correct);
+        let outcome = judge(&e, Direction::DeToEn, &Answer("then".to_owned()));
+        assert_eq!(
+            outcome.accepted,
+            vec![
+                "then".to_owned(),
+                "after that".to_owned(),
+                "then".to_owned(),
+                "in that case".to_owned(),
+            ]
+        );
+    }
+
+    #[test]
+    fn de_to_en_accepts_one_alternative_from_a_semicolon_joined_gloss() {
+        let e = entry(
+            0,
+            "scheinen",
+            &["to shine; to gleam", "to seem; to appear"],
+            None,
+        );
+        assert!(judge(&e, Direction::DeToEn, &Answer("to shine".to_owned())).correct);
+        assert!(judge(&e, Direction::DeToEn, &Answer("to gleam".to_owned())).correct);
+        assert!(judge(&e, Direction::DeToEn, &Answer("to seem".to_owned())).correct);
+        assert!(judge(&e, Direction::DeToEn, &Answer("to appear".to_owned())).correct);
+    }
+
+    #[test]
+    fn de_to_en_keeps_semicolons_nested_in_parentheses_as_one_alternative() {
+        let e = entry(0, "gut", &["good (effective; useful)"], None);
+        assert!(
+            judge(
+                &e,
+                Direction::DeToEn,
+                &Answer("good (effective; useful)".to_owned())
+            )
+            .correct
+        );
+        assert!(!judge(&e, Direction::DeToEn, &Answer("effective".to_owned())).correct);
+    }
+
+    #[test]
+    fn de_to_en_keeps_commas_nested_in_parentheses_as_one_alternative() {
+        let e = entry(
+            0,
+            "Autobahn",
+            &["motorway (Britain, Ireland, New Zealand), freeway"],
+            None,
+        );
+        assert!(judge(&e, Direction::DeToEn, &Answer("freeway".to_owned())).correct);
+        assert!(
+            judge(
+                &e,
+                Direction::DeToEn,
+                &Answer("motorway (Britain, Ireland, New Zealand)".to_owned())
+            )
+            .correct
+        );
+    }
+
+    #[test]
+    fn de_to_en_accepts_the_bare_word_when_the_gloss_has_a_clarifying_aside() {
+        let e = entry(
+            0,
+            "Training",
+            &["training (exercise, chiefly physical)"],
+            None,
+        );
+        assert!(judge(&e, Direction::DeToEn, &Answer("training".to_owned())).correct);
+        assert!(
+            judge(
+                &e,
+                Direction::DeToEn,
+                &Answer("training (exercise, chiefly physical)".to_owned())
+            )
+            .correct
+        );
     }
 
     #[test]

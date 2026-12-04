@@ -90,6 +90,20 @@ pub struct VocabularyEntry {
     pub gender: Option<Gender>,
 }
 
+impl VocabularyEntry {
+    /// The headword prefixed with its definite article when [`Self::gender`] is known, e.g.
+    /// `"das Haus"`; just [`Self::german`] otherwise. The form expected as a learner's answer
+    /// in [`crate::drill::Direction::EnToDe`], and shown as the prompt in
+    /// [`crate::drill::Direction::DeToEn`].
+    #[must_use]
+    pub fn german_with_article(&self) -> String {
+        match self.gender {
+            Some(gender) => format!("{} {}", gender.article(), self.german),
+            None => self.german.clone(),
+        }
+    }
+}
+
 #[derive(Deserialize)]
 struct RawEntry {
     german: String,
@@ -176,5 +190,19 @@ mod tests {
         let entries = parse(json).expect("valid minimal entry");
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].gender, None);
+    }
+
+    #[test]
+    fn german_with_article_prefixes_the_article_when_gender_is_known() {
+        let json = r#"[{"german":"Haus","translations":["house"],"level":"A1","part_of_speech":"noun","gender":"Das"}]"#;
+        let entries = parse(json).expect("valid minimal entry");
+        assert_eq!(entries[0].german_with_article(), "das Haus");
+    }
+
+    #[test]
+    fn german_with_article_is_just_the_headword_when_gender_is_unknown() {
+        let json = r#"[{"german":"laufen","translations":["to run"],"level":"A1","part_of_speech":"verb","gender":null}]"#;
+        let entries = parse(json).expect("valid minimal entry");
+        assert_eq!(entries[0].german_with_article(), "laufen");
     }
 }
