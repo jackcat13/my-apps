@@ -6,7 +6,7 @@ use design_system::{ColorRole, Radius, SpacingStep, Theme, TypeStep};
 use eframe::egui;
 use rand::Rng;
 
-use crate::drill::{Answer, Direction, Drill, Mastery, Outcome};
+use crate::drill::{Answer, Direction, Drill, Mastery, Outcome, split_alternatives};
 use crate::vocab::{Level, VocabularyEntry};
 
 /// The Drill screen's state: the active [`Drill`], the level it's drawing from, the in-progress
@@ -16,6 +16,9 @@ pub struct DrillScreen {
     drill: Drill,
     answer: String,
     outcome: Option<Outcome>,
+    /// Set whenever a new prompt is shown (on start and after "Next"), consumed by the next
+    /// `card` call to focus the answer field without an extra click.
+    focus_answer_field: bool,
 }
 
 impl DrillScreen {
@@ -33,6 +36,7 @@ impl DrillScreen {
             drill,
             answer: String::new(),
             outcome: None,
+            focus_answer_field: true,
         })
     }
 
@@ -96,6 +100,12 @@ impl DrillScreen {
                 ui.set_min_width(360.0);
                 ui.vertical_centered(|ui| {
                     ui.label(
+                        egui::RichText::new(direction.label())
+                            .font(theme.font_id(TypeStep::Body))
+                            .color(theme.color32(ColorRole::TextMuted)),
+                    );
+                    ui.add_space(theme.points(SpacingStep::Sm));
+                    ui.label(
                         egui::RichText::new(prompt_text(entry, direction))
                             .font(theme.font_id(TypeStep::Title))
                             .color(theme.color32(ColorRole::TextPrimary)),
@@ -105,8 +115,17 @@ impl DrillScreen {
                     let response = ui.add(
                         egui::TextEdit::singleline(&mut self.answer).hint_text("Type your answer"),
                     );
+                    if self.focus_answer_field {
+                        response.request_focus();
+                        self.focus_answer_field = false;
+                    }
                     let enter_pressed = response.lost_focus()
                         && ui.input(|input| input.key_pressed(egui::Key::Enter));
+                    // Once an `Outcome` is shown, Enter and the answer field no longer matter for
+                    // advancing, so the right arrow is free to mean "Next" too, without having to
+                    // tab away from the (now read-only, in effect) answer field first.
+                    let right_arrow_pressed = self.outcome.is_some()
+                        && ui.input(|input| input.key_pressed(egui::Key::ArrowRight));
 
                     if let Some(outcome) = &self.outcome {
                         ui.add_space(theme.points(SpacingStep::Sm));
@@ -147,9 +166,12 @@ impl DrillScreen {
                             &Answer(self.answer.clone()),
                             mastery,
                         ));
-                    } else if self.outcome.is_some() && (next_clicked || enter_pressed) {
+                    } else if self.outcome.is_some()
+                        && (next_clicked || enter_pressed || right_arrow_pressed)
+                    {
                         self.answer.clear();
                         self.outcome = None;
+                        self.focus_answer_field = true;
                         self.drill.advance(eligible, mastery, rng);
                     }
                 });
@@ -159,7 +181,15 @@ impl DrillScreen {
 
 fn prompt_text(entry: &VocabularyEntry, direction: Direction) -> String {
     match direction {
-        Direction::DeToEn => entry.german.clone(),
-        Direction::EnToDe => entry.translations.first().cloned().unwrap_or_default(),
+        Direction::DeToEn => entry.german_with_article(),
+        // `translations` entries often pack several valid answers into one comma-joined gloss
+        // (e.g. "then, after that"); show only the first alternative as the prompt rather than
+        // the whole gloss.
+        Direction::EnToDe => entry
+            .translations
+            .first()
+            .map(|t| split_alternatives(t))
+            .and_then(|alts| alts.into_iter().next())
+            .unwrap_or_default(),
     }
 }
