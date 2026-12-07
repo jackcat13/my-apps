@@ -11,10 +11,19 @@ use crate::vocab::{Level, VocabularyEntry, for_level};
 const TILE_WIDTH: f32 = 180.0;
 const GRID_COLUMNS: usize = 2;
 
-/// Draws the grid and returns the picked [`Level`] once a non-empty tile is clicked. Stateless
-/// beyond the current frame: it reads eligibility straight from the vocabulary each time it's
-/// shown.
-pub fn ui(ui: &mut egui::Ui, theme: &Theme, entries: &[VocabularyEntry]) -> Option<Level> {
+/// What the learner picked from the main menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PickerAction {
+    /// Start drilling the given level.
+    Start(Level),
+    /// Browse the full vocabulary list.
+    ViewAll,
+}
+
+/// Draws the grid and returns the picked [`PickerAction`] once a non-empty tile, or the "View all
+/// vocabulary" button, is clicked. Stateless beyond the current frame: it reads eligibility
+/// straight from the vocabulary each time it's shown.
+pub fn ui(ui: &mut egui::Ui, theme: &Theme, entries: &[VocabularyEntry]) -> Option<PickerAction> {
     ui.add_space(theme.points(SpacingStep::Xl));
 
     let spacing = theme.points(SpacingStep::Md);
@@ -56,13 +65,26 @@ pub fn ui(ui: &mut egui::Ui, theme: &Theme, entries: &[VocabularyEntry]) -> Opti
                     for (index, level) in Level::ALL.into_iter().enumerate() {
                         let count = for_level(entries, level).len();
                         if tile(ui, theme, level, count) {
-                            picked = Some(level);
+                            picked = Some(PickerAction::Start(level));
                         }
                         if index % GRID_COLUMNS == GRID_COLUMNS - 1 {
                             ui.end_row();
                         }
                     }
                 });
+
+            ui.add_space(theme.points(SpacingStep::Lg));
+            ui.vertical_centered(|ui| {
+                if ui
+                    .add_sized(
+                        [content_width, 36.0],
+                        egui::Button::new("View all vocabulary"),
+                    )
+                    .clicked()
+                {
+                    picked = Some(PickerAction::ViewAll);
+                }
+            });
         });
     });
     picked

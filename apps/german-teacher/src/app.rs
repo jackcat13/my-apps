@@ -7,12 +7,13 @@ use eframe::egui;
 use rand::rngs::ThreadRng;
 
 use crate::drill::Mastery;
-use crate::ui::{DrillScreen, level_picker_ui};
+use crate::ui::{DrillScreen, PickerAction, VocabListScreen, level_picker_ui};
 use crate::vocab::VocabularyEntry;
 
 enum Screen {
     LevelPicker,
     Drilling(DrillScreen),
+    VocabList(VocabListScreen),
 }
 
 /// The `eframe::App` implementation: level picker on startup, switching to a Drill screen once
@@ -51,8 +52,8 @@ impl eframe::App for App {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(theme.color32(design_system::ColorRole::Background)))
             .show(ui, |ui| match &mut self.screen {
-                Screen::LevelPicker => {
-                    if let Some(level) = level_picker_ui(ui, &theme, &self.entries) {
+                Screen::LevelPicker => match level_picker_ui(ui, &theme, &self.entries) {
+                    Some(PickerAction::Start(level)) => {
                         let eligible = crate::vocab::for_level(&self.entries, level);
                         if let Some(drill) =
                             DrillScreen::start(level, &eligible, &self.mastery, &mut self.rng)
@@ -60,7 +61,11 @@ impl eframe::App for App {
                             self.screen = Screen::Drilling(drill);
                         }
                     }
-                }
+                    Some(PickerAction::ViewAll) => {
+                        self.screen = Screen::VocabList(VocabListScreen::new(&self.entries));
+                    }
+                    None => {}
+                },
                 Screen::Drilling(drill) => {
                     let eligible = crate::vocab::for_level(&self.entries, drill.level());
                     if drill.ui(
@@ -71,6 +76,11 @@ impl eframe::App for App {
                         &mut self.mastery,
                         &mut self.rng,
                     ) {
+                        self.screen = Screen::LevelPicker;
+                    }
+                }
+                Screen::VocabList(list) => {
+                    if list.ui(ui, &theme, &self.entries) {
                         self.screen = Screen::LevelPicker;
                     }
                 }
