@@ -76,7 +76,7 @@ replacing earlier hand-coded procedural placeholder art.
   than a blurry photo. Output goes to `assets/images/generated/<asset>.png`. `--list` shows
   the available asset keys; `--seed` makes a result reproducible.
 - Regenerating an asset is a deliberate, reviewed step (new prompt, new seed), not part of
-  `cargo build`: generated PNGs are committed like any other asset.
+  `cargo build`: generated images are committed like any other asset.
 - An asset can have named color/look variants under `[assets.<name>.variants.<variant>]`
   (just a `prompt` override; size/`pixel_size` stay the asset's own). Generate one with
   `generate.py <asset> --variant <variant>`; output goes to
