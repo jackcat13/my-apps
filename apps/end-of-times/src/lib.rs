@@ -1,8 +1,11 @@
 //! Isometric pixel-art base-building survival game with run-based incremental meta-progression
 
+mod menu;
+
 use anyhow::{Result, anyhow};
 use bevy::log::LogPlugin;
 use bevy::prelude::*;
+use menu::MenuPlugin;
 
 /// Background behind the isometric scene: deep purple-blue ambient, per the design's
 /// locked art direction (`docs/new-game-design.md`).
@@ -34,6 +37,7 @@ pub fn run() -> Result<()> {
             .disable::<LogPlugin>(),
     );
     configure(&mut app);
+    app.add_plugins(MenuPlugin);
     match app.run() {
         AppExit::Success => Ok(()),
         AppExit::Error(code) => Err(anyhow!("app exited with code {code}")),
@@ -41,7 +45,9 @@ pub fn run() -> Result<()> {
 }
 
 fn spawn_camera(mut commands: Commands) {
-    commands.spawn(Camera2d);
+    // Pixel art needs hard edges: smooth (anti-aliased) UI and multisampling would blur the
+    // blocky look of the generated art and the pixel font (see `menu.rs`'s `FontSmoothing::None`).
+    commands.spawn((Camera2d, Msaa::Off, UiAntiAlias::Off));
 }
 
 #[cfg(test)]

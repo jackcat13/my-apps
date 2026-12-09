@@ -1,0 +1,56 @@
+# Named prompts for the asset-generation pipeline (see generate.py and ../AGENTS.md).
+#
+# `style` is appended to every prompt automatically; put only what's unique to the asset
+# in `prompt`. Keep style wording aligned with docs/new-game-design.md's "Art direction":
+# isometric camera, cool desaturated purple-blue ambient palette broken only by warm
+# orange/pink torch glow and a cyan-violet Dark-essence glow, near-black monster
+# silhouettes with a thin rim-light edge (Inmost-style), hand-painted weathering on
+# architecture and ground tiles.
+
+[style]
+prompt = "pixel art, isometric game asset, dark fantasy, cool desaturated purple-blue palette, warm orange torch glow accent, crisp clean pixels, limited palette, high quality game art, trending on lospec"
+negative_prompt = "blurry, photo, realistic, 3d render, text, watermark, signature, low quality, jpeg artifacts, noisy, smooth gradient, anti-aliased, soft focus, sprite sheet, tileset, multiple objects, multiple variations, grid layout, collage, multiple panels, reference sheet, concept sheet, comparison, before and after, cropped, cut off, out of frame, purple skin, colorful skin, bright colors, shaded gradient skin"
+
+# Monsters visible at a distance in this wide establishing shot were tried repeatedly (many
+# seeds, several phrasings) and dropped: see "Notes and pitfalls" below. seed=11 below is the
+# accepted result; regenerating without --seed 11 will not reproduce it exactly.
+[assets.main_menu_background]
+prompt = "wide isometric night scene, open dark empty plain, low flat horizon, a lone hooded figure warming his hands beside a small campfire, near the horizon a few small hunched monsters, near-black silhouette with a thin cool-blue rim-light edge, in the style of Inmost, approaching across the open ground, starry sky, no walls, no buildings"
+width = 1344
+height = 768
+pixel_size = 6
+# Generated at the nearest SDXL bucket resolution (1344x768, ~16:9), then nearest-neighbor
+# upscaled to fill a 1920x1080 (Full HD) screen without blurring the pixel art.
+target_width = 1920
+target_height = 1080
+
+[assets.main_building]
+prompt = "isometric wooden keep with a stone foundation, weathered walls with cracks and moss, warm glowing windows, one isolated building centered in frame, nothing else in the scene, not a sprite sheet, single game icon sprite"
+width = 1024
+height = 1024
+pixel_size = 8
+
+[assets.palisade_wall_segment]
+prompt = "isometric wooden palisade wall segment, sharpened stakes, weathered wood, one isolated wall segment centered in frame with empty margin around it, small enough to fit fully in frame, not cropped, nothing else in the scene, not a sprite sheet, single game icon sprite"
+width = 1024
+height = 1024
+pixel_size = 6
+
+[assets.monster_grunt]
+prompt = "near-black silhouette creature, solid dark charcoal black body with almost no visible internal detail, only a single thin cool-blue rim-light edge outlining the silhouette, small hunched monster, in the style of Inmost, one isolated creature centered in frame, nothing else in the scene, not a sprite sheet, single game icon sprite"
+width = 1024
+height = 1024
+pixel_size = 6
+
+# Color variants for different monster tiers/types: generate with `--variant <name>`,
+# output goes to monster_grunt_<name>.png. The base prompt above (near-black silhouette)
+# stays the default per docs/new-game-design.md's art direction; variants are deliberate
+# departures for visual variety between enemy types, not replacements for it.
+[assets.monster_grunt.variants.purple]
+prompt = "small hunched monster creature, deep violet-purple skin with soft gradient shading, pointed horns, reptilian face, in the style of Inmost, one isolated creature centered in frame, nothing else in the scene, not a sprite sheet, single game icon sprite"
+
+[assets.dark_essence_node]
+prompt = "single small floating crystal icon, cyan-violet glow, dark essence resource node, one isolated object centered in frame, nothing else in the scene, game icon sprite"
+width = 1024
+height = 1024
+pixel_size = 5
