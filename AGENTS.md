@@ -64,6 +64,7 @@ One row per project. Kind: `cli`, `web`, `gui`, `wasm`, `embedded`, `game`, `lib
 
 | Name | Path | Kind | Purpose |
 |---|---|---|---|
+| end-of-times | apps/end-of-times | game | Isometric pixel-art base-building survival game with run-based incremental meta-progression |
 | german-teacher | apps/german-teacher | gui | Endless German-English vocabulary drill |
 | life-dashboard | apps/life-dashboard | gui | Personal finance/stats dashboard |
 | design-system | crates/design-system | lib | Kind-agnostic GUI design tokens and theme, with an egui adapter |
