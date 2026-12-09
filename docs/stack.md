@@ -38,7 +38,7 @@ Details and patterns live in `docs/stacks/<kind>.md` once the first app of that 
 | GUI (desktop) | `eframe`/`egui`, `crates/design-system` (`egui` feature) — required for all styling, `tokio` + `poll-promise` for async off the UI thread, `etcetera` for config/data dirs |
 | WASM / frontend | same `eframe`/`egui` stack as GUI, compiled to `wasm32-unknown-unknown` via `trunk`; see `docs/stacks/wasm.md` |
 | Embedded | to decide with the first embedded app |
-| Game | to decide with the first game |
+| Game | `bevy` (ECS, rendering, windowing, audio, input); see `docs/stacks/game.md` |
 
 A row that says "to decide" gets filled in (and a `docs/stacks/<kind>.md` written) when the first
 app of that kind is created.

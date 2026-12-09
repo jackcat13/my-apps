@@ -8,7 +8,9 @@ all-features = true
 version = 2
 yanked = "deny"
 # Format: { id = "RUSTSEC-YYYY-NNNN", reason = "why it doesn't apply; revisit when …" }
-ignore = []
+ignore = [
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser unmaintained, no safe upgrade; pulled in transitively via bevy's winit -> sctk-adwaita -> ab_glyph -> owned_ttf_parser. Revisit when winit/sctk-adwaita drop it or a maintained fork lands." },
+]
 
 [licenses]
 version = 2

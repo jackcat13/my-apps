@@ -1,0 +1,233 @@
+# New game app — design baseline
+
+A 2D isometric, pixel-art base-building survival game, built around an incremental hook: each
+**run** is a session of surviving escalating waves of monsters by gathering resources and
+building up a base in an Age of Empires 2-style economy, while a persistent meta-currency
+("Dark essence") carried between runs makes every subsequent run start stronger. The world is
+original, dark, and human-vs-horde in tone — inspired by (not copied from) isometric pixel-art
+references the user supplied (an 8-bit isometric dungeon scene and *Inmost*'s pixel art). It is
+the repo's first app of kind `game`; the engine decision made here (Bevy) is intended to seed
+`docs/stack.md`'s "Game" row and a new `docs/stacks/game.md`.
+
+A layout/palette reference mockup went through three rounds at
+[`new-game-visual.html`](new-game-visual.html): an isometric scene (main building, palisade
+wall, converging monsters, a defender, Timber/Stone resource nodes) with a dark HUD showing the
+Dark essence/Timber-Stone counters, main-building health, a wave counter with a boss-checkpoint
+pip, a surge timer, and a build menu reflecting the MVP slice (one unlocked building, locked
+tech-tree slots for the full RTS-lite economy still to come). Its composition, palette, and HUD
+layout are good references; its sprite/creature art is placeholder-quality, hand-coded in
+HTML/canvas rather than drawn by an artist, and does not represent the finished game's art
+fidelity (see "Art direction" below and the Open threads note on art production).
+
+### Art direction
+
+The agreed look, to hand to whoever produces final art (an artist, or an AI-image/pixel-art
+tool, later): isometric camera; a cool, desaturated purple-blue ambient palette broken only by
+warm orange/pink torch and Dark-essence glow as the sole saturated accent; monsters as near-
+black silhouettes with a single thin rim-light edge and minimal internal detail, in the manner
+of *Inmost*; architecture and ground tiles with real hand-painted weathering (cracks, moss,
+mortar lines, worn edges) rather than flat fills, in the manner of the isometric-ruin reference
+the user supplied. These two references remain the ground truth for style; style inspiration
+only, not content to copy.
+
+## Terms
+
+- **Run** — one in-game survival session, from start until the main building falls or the
+  player stops; ends into whatever meta-progression carries forward.
+  Avoid: "level", "game".
+- **Wave** — a scripted, escalating group of enemies that attacks the base during a run.
+  Avoid: "horde", "stage".
+- **Main building** — the player's single core structure; a run ends the moment it is
+  destroyed. Enemies default to pathing toward it and only attack whatever blocks their path.
+  Avoid: "town hall", "keep", "base".
+- **Dark essence** — the resource harvested from fallen monsters; fuels upgrades and the tech
+  tree. Paired with Timber/Stone, gathered materials used for building.
+  Avoid: "Ichor", "mana".
+
+## Why
+
+The user wants a game whose core loop combines three things they named explicitly: a 2D
+isometric view, an Age-of-Empires-2-like base-building economy, and an incremental/run-based
+structure where surviving waves of enemies is the moment-to-moment challenge. The world should
+be original (not a copy of the reference images given, which were style inspiration only): a
+dark setting where humans try to survive hordes of monsters. This is also the first `game`-kind
+app in the repo, so beyond the game's own design, this interview had to settle the technical
+foundation (engine/stack) that the repo has left undecided until a first game existed.
+
+## Locked decisions
+
+### Which platforms must it run on?
+
+**Decision: Any OS — macOS, Windows, and Linux — with a planned Steam distribution of the
+finished game.** This is a custom answer, not one of the original lettered options, so no
+ratings table applies to it as stated. The options as originally framed:
+
+| Option | ux | correct | risk | cost |
+|---|---|---|---|---|
+| A. Native desktop only (macOS) | good | good | good | good |
+| **B. Native + Web (WASM), matching the repo's other GUI apps** | good | good | mixed | mixed |
+| C. Native + mobile (iOS/Android) from the start | mixed | poor | poor | poor |
+
+The recommendation had been B, reusing the repo's proven `eframe`/`egui` native+WASM path.
+The user's actual answer (all three native desktop OSes, with Steam in mind) rejects that in
+favor of a native-only, multi-OS target with no WASM requirement — Steam distribution assumes
+native builds. This has a direct consequence for the engine decision below: WASM support was
+not a constraint on the choice of Bevy.
+
+### What carries over between runs?
+
+**Decision: C — Hybrid.** In-run resources (Timber/Stone, Dark essence spent during the run)
+reset each run, but a separate meta-currency earned during the run persists and buys permanent
+upgrades between runs (Risk of Rain / Vampire Survivors style).
+
+| Option | ux | correct | risk | cost |
+|---|---|---|---|---|
+| A. Nothing persists; full reset each run | mixed | good | good | good |
+| B. Everything persists as a pure idle/incremental layer | mixed | mixed | mixed | mixed |
+| **C. Hybrid: run resources reset, meta-currency persists** | good | good | mixed | mixed |
+
+C was the recommendation and the accepted answer. Its weakest axis is risk: balancing the
+meta-currency curve so early runs don't feel pointless and late runs don't trivialize the
+challenge is ongoing tuning work, not a one-time design decision.
+
+### How much of Age of Empires 2's base-building to carry over?
+
+**Decision: C — Full RTS-lite.** Multiple resource types, a tech tree, and direct unit control
+during fights — close to Age of Empires 2 itself, not a trimmed-down slice.
+
+| Option | ux | correct | risk | cost |
+|---|---|---|---|---|
+| A. Minimal: a few building types, no gathering | mixed | good | good | good |
+| B. Moderate: one or two resources, build queue, small unit roster | good | good | mixed | mixed |
+| **C. Full RTS-lite: multiple resources, tech tree, direct unit control** | good | mixed | poor | poor |
+
+The user chose C explicitly, diverging from the recommended B. This is the single biggest
+scope driver in the whole design: C's weakest axes are risk and cost — a tech tree and full
+unit control are a large, genuinely hard-to-reverse-later commitment for a solo project, which
+is why the MVP-slice decision below exists to manage that risk.
+
+### What should the game run on, technically?
+
+**Decision: A — Bevy.** A full Rust ECS game engine (sprite rendering, audio, input, asset
+pipeline, tilemap/pathfinding plugin ecosystem such as `bevy_ecs_tilemap`), accepted as
+recommended.
+
+| Option | ux | correct | risk | cost |
+|---|---|---|---|---|
+| **A. Bevy** | good | good | mixed | mixed |
+| B. macroquad (minimal 2D library) | mixed | mixed | mixed | good |
+| C. Stay with `eframe`/`egui`, hand-drawn isometric grid | poor | poor | poor | good |
+
+Bevy's ECS fits base-building plus wave-of-enemies naturally, and its plugin ecosystem covers
+tilemaps, pathfinding, and audio that would otherwise be hand-rolled — important given the
+Full-RTS-lite scope above and the Steam distribution goal. Its weakest axis is cost: longer
+compile times and a much bigger dependency tree than the alternatives, and the repo has no CI
+pattern yet for a Bevy-based app (to be written as `docs/stacks/game.md`).
+
+### Is base-building continuous during combat, or are there distinct build/wave phases?
+
+**Decision: C — Mixed ramp/dip.** Waves escalate gradually with no hard pause, but intensity
+dips briefly after each wave clears, giving a breather without a true "safe" phase.
+
+| Option | ux | correct | risk | cost |
+|---|---|---|---|---|
+| A. Fully continuous (true AoE2 style, no safe windows) | mixed | good | mixed | mixed |
+| B. Phased: calm build phase, then a paused-economy wave phase | good | mixed | good | good |
+| **C. Mixed: gradual ramp with brief dips after each wave** | good | good | mixed | mixed |
+
+C was the recommendation and the accepted answer. It matches the escalating-difficulty feel the
+user described for run length (short early, longer once meta-progression is invested) better
+than a hard-phased rhythm would. Its weakest axis is risk: tuning the ramp-and-dip curve so
+early runs feel fair and late runs stay tense is ongoing balance work.
+
+### Does a run ever end in something other than the main building falling?
+
+**Decision: C — Boss checkpoints.** Periodic boss waves bank extra meta-currency immediately,
+even if the player dies shortly after.
+
+| Option | ux | correct | risk | cost |
+|---|---|---|---|---|
+| **A. Endless survival only, score = time/waves survived** | mixed | good | good | good |
+| B. Fixed objective: clearing N waves counts as "clearing" the run | good | mixed | mixed | mixed |
+| C. Boss checkpoints bank currency immediately | good | mixed | mixed | poor |
+
+The recommendation had been A (simplest, keeps scope smallest); the user chose C instead. This
+means every run still ends in eventual defeat (per the main-building rule above), but boss
+waves act as mid-run safety nets for the meta-currency payout — the highest-cost option of the
+three, since it needs boss encounter design and a currency-banking mechanic beyond simple
+end-of-run scoring.
+
+### What's the smallest playable slice to build first?
+
+**Decision: B — Core loop + meta-progression.** One resource, one building type, one enemy
+type — but with the persistent meta-currency from the start, not deferred to a later milestone.
+
+| Option | ux | correct | risk | cost |
+|---|---|---|---|---|
+| A. Bare core loop only, no meta-progression yet | mixed | good | mixed | good |
+| **B. Core loop + meta-progression from the start** | good | good | good | mixed |
+| C. Near-full vision as the first milestone (small tech tree, 2-3 enemy roles, one boss) | good | mixed | poor | poor |
+
+B was the recommendation and the accepted answer: it tests the mechanic that actually
+distinguishes this game — the cross-run incremental hook — rather than a generic tower-defense
+loop, while keeping every other system (resources, buildings, enemies) at its smallest useful
+size for a first playable build. Its weakest axis is cost: the meta-currency loop needs its own
+save data and a small upgrade screen before anything is playable at all.
+
+## Routine choices
+
+- **Genre/concept (Q1):** 2D isometric, incremental, Age-of-Empires-2-inspired base-building
+  survival game; each run is surviving waves of enemies while building up the base.
+- **Visual style (Q3):** Pixel art.
+- **World/theme (Q7):** An original dark world where humans survive hordes of monsters,
+  stylistically inspired by (not copied from) an 8-bit isometric dungeon scene and *Inmost*'s
+  pixel art, supplied by the user as references.
+- **Enemy behavior (Q8):** Simple rule, not a scripted AI tree: by default, enemies path
+  straight toward the main building; anything blocking that path gets attacked and destroyed
+  first.
+- **Run length / pacing (Q9):** Not a fixed duration. Early runs (before meta-progression is
+  built up) are short — a few minutes — because the base and units aren't strong enough to
+  survive longer. As the meta-progression tree fills in, runs get longer; player skill adds
+  further time on top of that.
+- **Resource identity (Q13):** Two resources: **Dark essence**, harvested from fallen monsters
+  and used to fuel upgrades/the tech tree, and **Timber/Stone**, gathered materials used for
+  building — deliberately tying combat (killing monsters) directly into the economy loop.
+
+## Verified facts
+
+- The repository has no Cargo workspace; this app will be a standalone Cargo project under
+  `apps/<name>/` (`docs/workflows/new-app.md`).
+- `docs/stack.md`'s "Game" row is currently "to decide with the first game" — this interview is
+  that decision (Bevy), and it should be written up as `docs/stacks/game.md` following
+  `docs/stacks/README.md`'s outline before or alongside scaffolding the app.
+- The repo's two existing GUI apps (german-teacher, life-dashboard) both use `eframe`/`egui`
+  with `crates/design-system`; that stack and crate do not apply to a Bevy-based game, so a
+  new, separate styling/theme approach will be needed for this app.
+
+## Risks
+
+- **Scope risk:** Full RTS-lite (multiple resources, tech tree, direct unit control) plus boss
+  checkpoints is a large design for a solo project. The MVP-slice decision (core loop + meta-
+  progression only) is the explicit mitigation, but the tech tree, additional resources, and
+  boss encounters are all still owed before the design is "complete" as specified here.
+- **New CI/tooling surface:** this is the first Bevy app in the repo. Longer compile times,
+  a larger dependency tree, and likely GPU/windowing requirements in CI are new territory; no
+  `ci.env`/`ci.sh` pattern exists yet for a `game`-kind app.
+- **Pacing/balance risk:** both the mixed ramp/dip wave pacing and the meta-currency payout
+  curve (including boss-checkpoint payouts) need real playtesting to tune; neither is a
+  one-time implementation task.
+
+## Deferred
+
+None — every question raised in this interview was answered.
+
+## Open threads
+
+- Resource-economy specifics beyond the two named resources (e.g. exact gather rates, tech
+  tree contents, specific building/unit roster) were not explored in this interview and are
+  left to the detailed design pass once the MVP slice (Q12) is underway.
+- Final-fidelity art (actual sprites/tiles, not the placeholder mockup) is deferred to a later
+  production pass. Three rounds of HTML/canvas-drawn mockups could not reach the quality of the
+  reference images; the recommended path when that work starts is a real pixel-art tool (e.g.
+  Aseprite, or its free fork LibreSprite) or an AI image generator, not more iteration on this
+  kind of hand-coded canvas mockup.

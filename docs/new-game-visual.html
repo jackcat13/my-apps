@@ -1,0 +1,714 @@
+<!DOCTYPE html>
+<!--
+  Topic: New video game app — art-direction mockup (new UI, no existing app to match).
+  Reflects: q1 (AoE2-style isometric base-builder, incremental), q3 (pixel art visual style),
+  q5/q12 (full RTS-lite economy, but MVP slice = one resource flow, one building type, one
+  enemy type + meta-currency — shown as one unlocked build option, rest locked/teased),
+  q7 (original dark world, humans vs. monster hordes, inspired-not-copied by the two
+  reference screenshots the user gave: Inmost's near-black-silhouette/cyan-rim pixel art, and
+  an isometric ruined-stone-courtyard scene with torch-lit warm pools against cool moonlight),
+  q8 (enemies path straight at the main building, destroy whatever blocks the way),
+  q10 (ramp-and-dip wave intensity, no hard safe phase), q11 (boss checkpoints bank
+  meta-currency mid-run), q13 (Dark essence + Timber/Stone). All design questions in
+  state.json are answered, so every region here is drawn as settled (none marked
+  "assumed · open"). Still a static mockup for art-direction validation, not a playable
+  build: no real pathing/combat/persistence — visual state is fixed/looping only.
+
+  v2 was rejected: "it looks like child art... still very far from the quality of the
+  shared images." Mood/palette direction was right but execution was crude — giant
+  macro-pixels, flat diagonal-stripe "ground" instead of real tile diamonds, monsters as
+  featureless diamond/eye blobs with no body, the building as a blob with a floating bar,
+  shading that read as random speckle, and no background architecture.
+
+  v3 (this redraw) — craftsmanship-only fixes, no content/layout change:
+  - Internal canvas doubled in grain: 480x270 (was 384x213), still true 1:1 pixel rendering,
+    scaled up only 2x via image-rendering:pixelated (was a coarser effective ratio on fewer
+    source pixels) so detail density is much closer to the reference screenshots.
+  - Ground is now a real isometric diamond tile grid: every tile is filled and outlined
+    individually (stepped diamond fill + 1px darker mortar edge), with per-tile base-color
+    variation from a small stone palette, and roughly 1-in-4/5 tiles carries a hand-placed
+    crack or a moss/stain blotch — no two tiles read identical, no flat diagonal stripes.
+  - Monster and defender sprites are now hand-authored bitmaps (literal row-string arrays)
+    with actual posture: a bowed head with a single glowing eye, a raised hunched back, one
+    arm reaching forward into 2-3 clawed finger prongs, and two bent legs mid-stride — near-
+    black (#0a0810) fill with a thin cyan rim-light traced along only the light-facing side,
+    instead of symmetrical diamond/eye blobs. The defender is a distinct upright humanoid
+    silhouette carrying a spear with a warm ember tip, for silhouette contrast against the
+    hunched monsters.
+  - The main building is a drawn keep silhouette: sloped roof with a moonlit rim edge, plank
+    seam lines, two flanking torch sconces, a dark doorway with a warm lit-interior color and
+    a dim warm spill halo on the stone around it, and a weathered/cracked stone foundation —
+    not a rounded blob with a health bar floating over it (the HP bar stays in the top HUD,
+    where it was answered to live).
+  - Added background framing: cropped dark stone pillar/archway silhouettes at the left and
+    right canvas edges and a shadowed lintel band across the top, with jagged (not straight)
+    inner edges to read as weathered cut stone, plus a haze gradient banding the backdrop
+    from deep purple-blue down to near-black at the very top.
+  - All glow/shading is now discrete concentric rings (4-5 flat color steps) with an ordered
+    4x4 Bayer dither applied ONLY in the ~last quarter of each ring's span, to smooth that one
+    tonal step — replacing the full-field dither stipple that read as random noise. The same
+    ring function warms and brightens the ground tiles nearest each torch/essence light
+    relative to the cool moonlit tiles elsewhere, rather than stamping one opaque blob on top.
+  - Dust motes reduced from 16+12 to 8+6 and repositioned to the new light sources — sparse
+    and deliberate instead of a dense scatter.
+-->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Dark essence — art-direction mockup</title>
+<style>
+  :root{
+    --bg-deep:#100b1c;
+    --bg-panel:#1c1533;
+    --bg-panel-2:#241a3f;
+    --panel-border:#352a56;
+    --ink:#d6d0ec;
+    --ink-dim:#8a80ae;
+    --warm-orange:#ff8a4c;
+    --warm-pink:#ff3d5a;
+    --locked:#241d38;
+    --hp-bg:#2a1020;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;background:var(--bg-deep);color:var(--ink);
+    font-family:-apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
+    font-weight:700;
+    letter-spacing:0.4px;
+  }
+  canvas{ image-rendering:pixelated; image-rendering:-webkit-optimize-contrast; image-rendering:crisp-edges; }
+  #app{
+    position:relative;
+    width:960px;
+    height:688px;
+    margin:24px auto;
+    background:var(--bg-deep);
+    border:2px solid var(--panel-border);
+    overflow:hidden;
+    box-shadow:0 0 50px rgba(0,0,0,0.7);
+  }
+  .pixel-note{
+    text-align:center;
+    color:var(--ink-dim);
+    font-size:11px;
+    font-weight:400;
+    max-width:960px;
+    margin:0 auto 8px;
+  }
+
+  /* ---------- Scene ---------- */
+  #scene-wrap{
+    position:absolute;
+    left:0; right:0;
+    top:52px; bottom:96px;
+    overflow:hidden;
+    background:var(--bg-deep);
+  }
+  #scene-canvas{
+    position:absolute;
+    left:0; top:0;
+    width:960px; height:540px;
+  }
+  #vignette{
+    position:absolute; inset:0;
+    background:
+      radial-gradient(ellipse at 50% 42%, rgba(0,0,0,0) 30%, rgba(0,0,0,0.46) 72%, rgba(0,0,0,0.82) 100%);
+    pointer-events:none;
+  }
+  .mote{
+    position:absolute;
+    width:2px; height:2px;
+    opacity:0.85;
+    pointer-events:none;
+  }
+  .mote.dust{ background:#9fe9f5; box-shadow:0 0 3px #9fe9f5; animation: drift 7s linear infinite; }
+  .mote.ember{ background:var(--warm-orange); box-shadow:0 0 4px var(--warm-orange); animation: rise 4s linear infinite; }
+  @keyframes drift{
+    0%{ transform:translate(0,0); opacity:0;}
+    15%{ opacity:0.8;}
+    100%{ transform:translate(14px,-40px); opacity:0;}
+  }
+  @keyframes rise{
+    0%{ transform:translateY(0); opacity:0.9;}
+    100%{ transform:translateY(-70px); opacity:0;}
+  }
+
+  /* ---------- Top HUD ---------- */
+  #hud-top{
+    position:absolute; top:0; left:0; right:0; height:52px;
+    display:flex; align-items:center; justify-content:space-between;
+    padding:0 14px;
+    background:linear-gradient(to bottom, rgba(16,11,28,0.97), rgba(16,11,28,0.82));
+    border-bottom:2px solid var(--panel-border);
+    z-index:50;
+  }
+  .resource{
+    display:flex; align-items:center; gap:8px;
+    background:var(--bg-panel);
+    border:1px solid var(--panel-border);
+    padding:5px 10px;
+  }
+  .resource canvas{ width:18px; height:18px; flex-shrink:0; }
+  .resource .val{ font-weight:700; color:var(--ink); font-size:13px; }
+  .resource .label{ color:var(--ink-dim); font-size:9px; letter-spacing:0.8px; font-weight:700; }
+
+  #resources-left{ display:flex; gap:10px; }
+
+  #wave-indicator{
+    display:flex; flex-direction:column; align-items:center;
+    gap:3px;
+  }
+  #wave-indicator .wave-title{
+    font-size:12px; color:var(--ink); letter-spacing:1.2px;
+  }
+  #wave-pips{ display:flex; gap:4px; }
+  .pip{
+    width:10px; height:10px;
+    background:var(--locked);
+    border:1px solid var(--panel-border);
+  }
+  .pip.done{ background:var(--warm-pink); }
+  .pip.boss{
+    background:var(--warm-orange);
+    box-shadow:0 0 6px var(--warm-orange);
+    transform:rotate(45deg);
+  }
+  #wave-timer{ font-size:10px; color:var(--ink-dim); font-weight:400; }
+
+  #main-building-hp{
+    display:flex; flex-direction:column; align-items:flex-end; gap:3px; min-width:170px;
+  }
+  #main-building-hp .label{ font-size:9px; color:var(--ink-dim); letter-spacing:0.8px; }
+  #hp-bar-outer{
+    width:170px; height:12px;
+    background:var(--hp-bg);
+    border:1px solid var(--panel-border);
+    position:relative;
+  }
+  #hp-bar-inner{
+    position:absolute; left:0; top:0; bottom:0;
+    width:64%;
+    background:repeating-linear-gradient(90deg, var(--warm-pink) 0 6px, #c92f49 6px 8px);
+  }
+  #hp-text{ font-size:9px; color:var(--ink-dim); font-weight:400; }
+
+  /* ---------- Bottom build menu ---------- */
+  #hud-bottom{
+    position:absolute; left:0; right:0; bottom:0; height:96px;
+    display:flex; align-items:center; gap:10px;
+    padding:0 14px;
+    background:linear-gradient(to top, rgba(16,11,28,0.98), rgba(16,11,28,0.85));
+    border-top:2px solid var(--panel-border);
+    z-index:50;
+  }
+  #build-label{
+    font-size:10px; color:var(--ink-dim); letter-spacing:1px;
+    writing-mode:vertical-rl;
+    text-orientation:mixed;
+    transform:rotate(180deg);
+    align-self:center;
+    padding-right:4px;
+  }
+  .build-slot{
+    width:72px; height:72px;
+    background:var(--bg-panel);
+    border:1px solid var(--panel-border);
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:4px;
+    position:relative;
+  }
+  .build-slot.unlocked{ border-color:var(--warm-orange); }
+  .build-slot.locked{ opacity:0.55; }
+  .build-slot canvas{ width:30px; height:30px; }
+  .build-slot .slot-name{ font-size:9px; color:var(--ink-dim); text-align:center; }
+  .build-slot .lock-badge{
+    position:absolute; top:3px; right:3px;
+    font-size:9px; color:var(--ink-dim);
+  }
+  .build-slot .cost{
+    position:absolute; bottom:3px; left:0; right:0;
+    text-align:center; font-size:8px; color:var(--warm-orange); font-weight:700;
+  }
+  #tech-tree-note{
+    margin-left:auto;
+    font-size:10px; color:var(--ink-dim); max-width:220px; text-align:right;
+    line-height:1.4; font-weight:400;
+  }
+</style>
+</head>
+<body>
+
+<div class="pixel-note">Static art-direction mockup — pixel-rendered isometric scene &amp; HUD layout, not a playable build.</div>
+
+<div id="app">
+
+  <!-- TOP HUD -->
+  <div id="hud-top">
+    <div id="resources-left">
+      <div class="resource">
+        <canvas id="icon-essence" width="16" height="16"></canvas>
+        <div>
+          <div class="val">214</div>
+          <div class="label">DARK ESSENCE</div>
+        </div>
+      </div>
+      <div class="resource">
+        <canvas id="icon-timber" width="16" height="16"></canvas>
+        <div>
+          <div class="val">58</div>
+          <div class="label">TIMBER / STONE</div>
+        </div>
+      </div>
+    </div>
+
+    <div id="wave-indicator">
+      <div class="wave-title">WAVE 4</div>
+      <div id="wave-pips">
+        <div class="pip done"></div>
+        <div class="pip done"></div>
+        <div class="pip done"></div>
+        <div class="pip boss" title="Boss checkpoint — banks Dark essence"></div>
+        <div class="pip"></div>
+        <div class="pip"></div>
+      </div>
+      <div id="wave-timer">next surge: 0:42</div>
+    </div>
+
+    <div id="main-building-hp">
+      <div class="label">MAIN BUILDING</div>
+      <div id="hp-bar-outer"><div id="hp-bar-inner"></div></div>
+      <div id="hp-text">64 / 100</div>
+    </div>
+  </div>
+
+  <!-- SCENE -->
+  <div id="scene-wrap">
+    <canvas id="scene-canvas" width="480" height="270"></canvas>
+    <div id="vignette"></div>
+  </div>
+
+  <!-- BOTTOM BUILD MENU -->
+  <div id="hud-bottom">
+    <div id="build-label">BUILD</div>
+
+    <div class="build-slot unlocked" title="MVP slice: the one building type">
+      <canvas class="glyph-canvas" data-glyph="palisade" width="16" height="16"></canvas>
+      <div class="slot-name">Palisade</div>
+      <div class="cost">12 Timber</div>
+    </div>
+
+    <div class="build-slot locked" title="Tech tree — locked for first slice">
+      <canvas class="glyph-canvas" data-glyph="locked" width="16" height="16"></canvas>
+      <div class="slot-name">Watchtower</div>
+      <div class="lock-badge">&#128274;</div>
+    </div>
+
+    <div class="build-slot locked" title="Tech tree — locked for first slice">
+      <canvas class="glyph-canvas" data-glyph="locked" width="16" height="16"></canvas>
+      <div class="slot-name">Forge</div>
+      <div class="lock-badge">&#128274;</div>
+    </div>
+
+    <div class="build-slot locked" title="Tech tree — locked for first slice">
+      <canvas class="glyph-canvas" data-glyph="locked" width="16" height="16"></canvas>
+      <div class="slot-name">Barracks</div>
+      <div class="lock-badge">&#128274;</div>
+    </div>
+
+    <div id="tech-tree-note">
+      Full RTS-lite economy is the long-term design (tech tree, unit control).
+      MVP slice ships one resource flow, one building, one enemy type + Dark essence meta-currency.
+    </div>
+  </div>
+
+</div>
+
+<script>
+/* ======================================================================
+   Pixel-art renderer. Everything draws onto a small internal canvas
+   (480x270) with flat fillRect pixels + ordered (Bayer) dithering used
+   only to soften the boundary between discrete ring/band color steps —
+   never scattered as general-purpose texture noise. The canvas is then
+   scaled up 2x in CSS with image-rendering:pixelated.
+   ====================================================================== */
+
+// 4x4 Bayer matrix: the only dithering primitive in this file.
+const BAYER = [
+  [0,8,2,10],
+  [12,4,14,6],
+  [3,11,1,9],
+  [15,7,13,5]
+];
+function ditherVisible(x,y,density){
+  if(density<=0) return false;
+  if(density>=1) return true;
+  const bx=((x%4)+4)%4, by=((y%4)+4)%4;
+  return density > BAYER[by][bx]/16;
+}
+
+function px(ctx,x,y,color){
+  ctx.fillStyle = color;
+  ctx.fillRect(Math.round(x),Math.round(y),1,1);
+}
+
+// A point-source light rendered as discrete flat-color rings; the Bayer
+// dither is applied only inside the last quarter of each ring's radial
+// span, to blend that one step into the next ring — a deliberate step,
+// not a blurred blob and not noise.
+function ringGlow(ctx, cx, cy, maxR, ramp){
+  const N = ramp.length;
+  const x0=Math.floor(cx-maxR), x1=Math.ceil(cx+maxR);
+  const y0=Math.floor(cy-maxR), y1=Math.ceil(cy+maxR);
+  for(let y=y0;y<=y1;y++){
+    for(let x=x0;x<=x1;x++){
+      const dx=x-cx, dy=y-cy;
+      const dist=Math.sqrt(dx*dx+dy*dy);
+      if(dist>maxR) continue;
+      const t = dist/maxR;
+      const ringPos = t*N;
+      const ring = Math.min(N-1, Math.floor(ringPos));
+      const frac = ringPos-ring;
+      let color;
+      if(frac<0.75 || ring>=N-1){
+        color = ramp[ring];
+      } else {
+        const next = ramp[Math.min(N-1, ring+1)];
+        const mixT = (frac-0.75)/0.25;
+        color = ditherVisible(x,y,1-mixT) ? ramp[ring] : next;
+      }
+      px(ctx,x,y,color);
+    }
+  }
+}
+
+// Render a hand-authored bitmap sprite: a JS array of row-strings, one
+// character per pixel-cell, mapped through a palette. "." = skip.
+function drawSprite(ctx, rows, palette, ox, oy, scale){
+  for(let r=0;r<rows.length;r++){
+    const line = rows[r];
+    for(let c=0;c<line.length;c++){
+      const ch = line[c];
+      if(ch==='.') continue;
+      const color = palette[ch];
+      if(!color) continue;
+      ctx.fillStyle = color;
+      ctx.fillRect(ox + c*scale, oy + r*scale, scale, scale);
+    }
+  }
+}
+
+/* ---------------- Scene canvas ---------------- */
+(function(){
+  const canvas = document.getElementById('scene-canvas');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height; // 480 x 270
+
+  // --- Deep purple-blue ambient haze, banded, darkest at the very top ---
+  const bands = [
+    {y0:0,   y1:36,  c:'#07050d'},
+    {y0:36,  y1:90,  c:'#0c0919'},
+    {y0:90,  y1:150, c:'#120e26'},
+    {y0:150, y1:210, c:'#171135'},
+    {y0:210, y1:H,   c:'#1c1440'},
+  ];
+  bands.forEach(b=>{ ctx.fillStyle=b.c; ctx.fillRect(0,b.y0,W,b.y1-b.y0); });
+  for(let i=0;i<bands.length-1;i++){
+    const yMid = bands[i].y1, cA=bands[i].c, cB=bands[i+1].c;
+    for(let y=yMid-3;y<yMid+3;y++){
+      for(let x=0;x<W;x++){
+        const density=(y-(yMid-3))/6;
+        px(ctx,x,y, ditherVisible(x,y,density) ? cB : cA);
+      }
+    }
+  }
+
+  // --- Background framing: cropped stone archway (lintel + side pillars) ---
+  const STONE_DARK='#0b0716', STONE_SEAM='#060410', STONE_RIM='#352a52';
+  const lintelJag = [14,17,13,19,15,12,18,14,16,13,19,15,14,17,13,20,16,14,18,15];
+  for(let x=0;x<W;x++){
+    const h = lintelJag[Math.floor(x/24)%lintelJag.length] + (x%24<2 ? -2 : 0);
+    ctx.fillStyle = STONE_DARK;
+    ctx.fillRect(x,0,1,h);
+    px(ctx,x,h, STONE_RIM); // moonlit under-edge of the lintel
+  }
+  for(let x=0;x<W;x+=28){ ctx.fillStyle=STONE_SEAM; ctx.fillRect(x,0,1,16); }
+
+  const pillarJag = [38,34,40,36,32,37,33,39];
+  for(let y=0;y<H;y++){
+    const lw = pillarJag[Math.floor(y/20)%pillarJag.length];
+    ctx.fillStyle = STONE_DARK; ctx.fillRect(0,y,lw,1);
+    px(ctx, lw, y, STONE_RIM);
+    const rw = pillarJag[(Math.floor(y/20)+3)%pillarJag.length];
+    ctx.fillStyle = STONE_DARK; ctx.fillRect(W-rw,y,rw,1);
+    px(ctx, W-rw-1, y, STONE_RIM);
+  }
+  for(let y=0;y<H;y+=22){ ctx.fillStyle=STONE_SEAM; ctx.fillRect(0,y,30,1); ctx.fillRect(W-30,y,30,1); }
+
+  // --- Isometric tile grid ---
+  const COLS=14, ROWS=14, TILE_W=32, TILE_H=16;
+  const halfW=TILE_W/2, halfH=TILE_H/2;
+  const originX = W/2 - halfW, originY = 40;
+  function tilePos(col,row){
+    return { x: originX + (col-row)*halfW, y: originY + (col+row)*halfH };
+  }
+  function tileCenter(col,row){ const p=tilePos(col,row); return {cx:p.x+halfW, cy:p.y+halfH}; }
+
+  const pathTiles = new Set(['6,2','5,3','4,4','3,5','7,3','8,4','9,3']);
+  const wallTile = [9,5];
+  const buildingTile = [7,6];
+
+  const STONE=['#362b4e','#2e2448','#3a2f56','#332850'];
+  const MORTAR='#150f22', CRACK='#0c0815', MOSS='#293a34';
+
+  // Warm light sources that brighten/warm nearby ground tiles.
+  const bPos = tileCenter(buildingTile[0], buildingTile[1]);
+  const wPos = tileCenter(wallTile[0], wallTile[1]);
+  const essenceSpots = [[10,2],[2,9]];
+  const eA = tileCenter(essenceSpots[0][0], essenceSpots[0][1]);
+  const eB = tileCenter(essenceSpots[1][0], essenceSpots[1][1]);
+  const WARM_GROUND = ['#ffdca8','#f29a5c','#c96a42','#8a4530','#4a2a2a'];
+  const ESSENCE_GROUND = ['#ffc2d4','#e2708e','#aa3f5c','#651f38','#361224'];
+  const LIGHTS = [
+    { x:bPos.cx, y:bPos.cy-6, r:78, ramp:WARM_GROUND },
+    { x:wPos.cx, y:wPos.cy-8, r:48, ramp:WARM_GROUND },
+    { x:eA.cx,   y:eA.cy,     r:42, ramp:ESSENCE_GROUND },
+    { x:eB.cx,   y:eB.cy,     r:42, ramp:ESSENCE_GROUND },
+  ];
+  function warmAt(x,y){
+    let best=null, bestT=1;
+    for(const L of LIGHTS){
+      const dx=x-L.x, dy=y-L.y, dist=Math.sqrt(dx*dx+dy*dy);
+      const t = dist/L.r;
+      if(t<1 && t<bestT){ bestT=t; best=L; }
+    }
+    if(!best) return null;
+    const N=best.ramp.length;
+    const ringPos=bestT*N, ring=Math.min(N-1,Math.floor(ringPos)), frac=ringPos-ring;
+    if(frac<0.75 || ring>=N-1) return best.ramp[ring];
+    const next=best.ramp[Math.min(N-1,ring+1)];
+    const mixT=(frac-0.75)/0.25;
+    return ditherVisible(x,y,1-mixT) ? best.ramp[ring] : next;
+  }
+
+  function drawTile(cx,cy,base){
+    for(let dy=-halfH; dy<=halfH; dy++){
+      const frac = 1-Math.abs(dy)/halfH;
+      const hw = Math.max(1, Math.round(halfW*frac));
+      const y = cy+dy;
+      for(let x=cx-hw; x<=cx+hw; x++){
+        const warm = warmAt(x,y);
+        px(ctx, x, y, warm || base);
+      }
+      px(ctx, cx-hw, y, MORTAR);
+      px(ctx, cx+hw, y, MORTAR);
+    }
+  }
+
+  const tileMeta = [];
+  for(let row=0; row<ROWS; row++){
+    for(let col=0; col<COLS; col++){
+      const {cx,cy} = tileCenter(col,row);
+      if(cx<-halfW || cx>W+halfW || cy<-halfH || cy>H+halfH) continue;
+      const key=col+','+row;
+      const variant = (col*7+row*13)%STONE.length;
+      const base = pathTiles.has(key) ? '#3a3158' : STONE[variant];
+      drawTile(cx,cy,base);
+      tileMeta.push({col,row,cx,cy});
+    }
+  }
+  // Texture pass: cracks (~1/5 tiles) and moss/stain (~1/4 tiles), drawn on
+  // top of the finished tile so they stay crisp regardless of the glow.
+  tileMeta.forEach(({col,row,cx,cy})=>{
+    const h1 = (col*13+row*7)%5;
+    const h2 = (col*11+row*17)%4;
+    if(h1===0){
+      px(ctx,cx-3,cy-1,CRACK); px(ctx,cx-2,cy,CRACK); px(ctx,cx-1,cy,CRACK); px(ctx,cx,cy+1,CRACK);
+    } else if(h2===0){
+      px(ctx,cx+3,cy-1,MOSS); px(ctx,cx+4,cy-1,MOSS); px(ctx,cx+4,cy,MOSS); px(ctx,cx+3,cy,MOSS); px(ctx,cx+5,cy,MOSS);
+    }
+  });
+
+  function place(rows, palette, col, row, offX, offY, scale){
+    const {cx,cy} = tileCenter(col,row);
+    drawSprite(ctx, rows, palette, cx+offX, cy+offY, scale);
+  }
+
+  // --- Dark essence resource nodes: saturated pink-red, only other warm source besides torches ---
+  const essenceRows = ["..E..",".EEE.","EEPEE",".EEE.","..E.."];
+  const essencePalette = { E:'#c9264a', P:'#ff9ab0' };
+  essenceSpots.forEach(([c,r])=>{
+    const {cx,cy} = tileCenter(c,r);
+    ringGlow(ctx, cx, cy-6, 16, ['#ffd0dc','#ff6a8a','#aa3050','#4a1828']);
+    place(essenceRows, essencePalette, c, r, -5, -16, 2);
+  });
+
+  // --- Timber/Stone resource nodes: desaturated, no warm glow ---
+  const treeRows = ["..GG..",".GGGG.","GGGGGG",".GGGG.","..TT.."];
+  const treePalette = { G:'#1a2330', T:'#241d30' };
+  [[3,1],[11,3],[1,10],[4,12],[10,11]].forEach(([c,r])=>{ place(treeRows, treePalette, c, r, -6, -14, 2); });
+  const rockRows = [".RR.","RRRR"];
+  const rockPalette = { R:'#302a46' };
+  [[12,5],[2,2]].forEach(([c,r])=>{ place(rockRows, rockPalette, c, r, -4, -6, 2); });
+
+  // --- Palisade wall blocking one approach corridor ---
+  const wallRows = [
+    "C.C.C.C.C.",
+    "WWWWWWWWWW",
+    "WWWWWWWWWW",
+    "WDWWWWWWDW",
+    "WDWWWWWWDW",
+    "WDWWWWWWDW",
+    "FFFFFFFFFF",
+  ];
+  const wallPalette = { C:'#9fe9f5', W:'#2e2542', D:'#1c1630', F:'#1a1428' };
+  {
+    const [c,r] = wallTile;
+    const {cx,cy} = tileCenter(c,r);
+    ringGlow(ctx, cx, cy-16, 14, ['#ffcf9c','#f09050','#a85230','#4a2626']);
+    place(wallRows, wallPalette, c, r, -10, -26, 2);
+  }
+
+  // --- Main building: keep silhouette, sloped roof, sconces, lit doorway, weathered base ---
+  {
+    const {cx,cy} = tileCenter(buildingTile[0], buildingTile[1]);
+    ringGlow(ctx, cx, cy-24, 30, ['#ffd9a0','#f29a5c','#c96a42','#8a4530']);
+    const buildingRows = [
+      ".........Pp.........",
+      "........PPPp........",
+      ".......PPPPPp.......",
+      "......PPPPPPPp......",
+      ".....PPPPPPPPPp.....",
+      "....PPLPPPPPPLPp....",
+      "...PPPPPPPPPPPPPp...",
+      "..BBBBBBBBBBBBBBBB..",
+      ".BBtBBBBBBBBBBBBtBB.",
+      ".BBBBBBBBBBBBBBBBBB.",
+      ".BBBSBBBBBBBBBSBBBB.",
+      ".BBBSBBBBBBBBBSBBBB.",
+      ".BBBBBBBBBBBBBBBBBB.",
+      ".BBBSBBBBBBBBBSBBBB.",
+      ".BBBSBBBBBBBBBSBBBB.",
+      ".BBBBBBBWWWWBBBBBBB.",
+      ".BBBBBBWDDDDWBBBBBB.",
+      ".BBBBBBWDDDDWBBBBBB.",
+      ".BBBBBBWDDDDWBBBBBB.",
+      ".BBBBBBWDDDDWBBBBBB.",
+      ".BBBBBBBWWWWBBBBBBB.",
+      ".FFFFFFFFFFFFFFFFFF.",
+      ".FcFFFFFFFFFFFFFcFF.",
+      ".FFFFFcFFFFFFFFFFFF.",
+      "FFFFFFFFFFFFFFFFFFFF",
+    ];
+    const buildingPalette = {
+      P:'#241c34', p:'#5a4d80', L:'#150e22', B:'#2e2440', t:'#ff9a5c',
+      S:'#1b1430', W:'#8a4a30', D:'#ffb36a', F:'#231c30', c:'#0f0a18'
+    };
+    drawSprite(ctx, buildingRows, buildingPalette, cx-21, cy-76, 2);
+  }
+
+  // --- Monsters: hand-authored hunched silhouettes, near-black with a thin
+  //     cyan rim on the light-facing side, one glowing eye, reaching claw-arm ---
+  const monsterRows = [
+    "..........rMMM....",
+    ".........rMMMMM...",
+    "........rMMMMMMM..",
+    "..MM....rMMMMMMMM.",
+    ".MeMM..rMMMMMMMMM.",
+    ".MMMM..rMMMMMMMMM.",
+    "..MM..rMMMMMMMMM..",
+    "..MMrMMMMMMMMMMM..",
+    ".MMMMMMMMMMMMMM...",
+    "rMMMMMMMMMMMMM....",
+    "rMM....MMMMMMM....",
+    ".MM.....MMMMMM....",
+    "MM.......MMMMM....",
+    "M.........MMMM....",
+    "..........MM..MM..",
+    "..........MM..MM..",
+    ".........MM....MM.",
+    ".........MM....MM.",
+  ];
+  const monsterPalette = { M:'#0a0810', r:'#8fe8ff', e:'#ff3d5a' };
+  function monster(col,row,ox,oy){
+    place(monsterRows, monsterPalette, col, row, ox, oy, 1.6);
+    const {cx,cy} = tileCenter(col,row);
+    ringGlow(ctx, cx+ox+4, cy+oy+7, 7, ['#ff6a85','#a8304a','#3a1522']);
+  }
+  monster(6,2, -10, -30);
+  monster(2,5, -10, -30);
+  monster(9,3, -10, -30);
+  monster(8,5, -10, -30); // already at the palisade
+
+  // --- Defender: upright humanoid, spear with ember tip, cyan rim from the keep's light ---
+  const unitRows = [
+    "...w.rMM....",
+    "..w.rMMeMM..",
+    ".w...MMMM...",
+    "w....MMMM...",
+    ".....rMMM...",
+    ".....MMMM...",
+    "....MMMMMM..",
+    "....MM.rMM..",
+    "....MM..MM..",
+    "...MM...MM..",
+    "...MM...MM..",
+  ];
+  const unitPalette = { M:'#0a0810', r:'#8fe8ff', e:'#dff6ff', w:'#ffb36a' };
+  place(unitRows, unitPalette, 6, 7, -6, -24, 1.8);
+})();
+
+/* ---------------- HUD resource icons ---------------- */
+function drawEssenceIcon(ctx){
+  ctx.clearRect(0,0,16,16);
+  ringGlow(ctx, 8, 8, 7, ['#ffd0dc','#ff6a8a','#aa3050','#4a1828']);
+  const rows = ["..E..","..E..",".EEE.","EEEEE",".EEE.","..E.."];
+  drawSprite(ctx, rows, {E:'#ffd9c0'}, 3, 2, 2);
+}
+function drawTimberIcon(ctx){
+  ctx.clearRect(0,0,16,16);
+  const rows = ["..G..",".GGG.","GGGGG",".GGG.","..T..","..T.."];
+  drawSprite(ctx, rows, {G:'#3a4a3c', T:'#4a3a2c'}, 3, 2, 2);
+}
+drawEssenceIcon(document.getElementById('icon-essence').getContext('2d'));
+drawTimberIcon(document.getElementById('icon-timber').getContext('2d'));
+
+document.querySelectorAll('.glyph-canvas').forEach(c=>{
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0,0,16,16);
+  if(c.dataset.glyph==='palisade'){
+    ringGlow(ctx, 8, 6, 6, ['#ffcf9c','#f09050','#a85230','#4a2626']);
+    const rows = ["C.C.C.","WWWWWW","WDWWDW","WDWWDW","FFFFFF"];
+    drawSprite(ctx, rows, {C:'#9fe9f5', W:'#2e2542', D:'#1c1630', F:'#1a1428'}, 2, 3, 2);
+  } else {
+    const rows = [".LLLL.","L....L","L.LL.L","L....L",".LLLL."];
+    drawSprite(ctx, rows, {L:'#352a4c'}, 2, 3, 2);
+  }
+});
+
+/* ---------------- Ambient dust + embers overlay: sparse, deliberate ---------------- */
+(function(){
+  const wrap = document.getElementById('scene-wrap');
+  const dustSpots = [[120,90],[300,60],[520,140],[700,100],[200,220],[620,260],[420,40],[780,200]];
+  dustSpots.forEach(([bx,by])=>{
+    const m = document.createElement('div');
+    m.className = 'mote dust';
+    m.style.left = bx + 'px';
+    m.style.top = by + 'px';
+    m.style.animationDelay = (Math.random()*7) + 's';
+    wrap.appendChild(m);
+  });
+  const emberSpots = [[478,330],[560,140]];
+  emberSpots.forEach(([bx,by])=>{
+    for(let i=0;i<3;i++){
+      const m = document.createElement('div');
+      m.className = 'mote ember';
+      m.style.left = (bx + (Math.random()*24-12)) + 'px';
+      m.style.top = (by + (Math.random()*16-8)) + 'px';
+      m.style.animationDelay = (Math.random()*4) + 's';
+      wrap.appendChild(m);
+    }
+  });
+})();
+</script>
+
+</body>
+</html>
