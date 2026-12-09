@@ -2,6 +2,8 @@
 # German umlaut-insensitive matching notation (ü ≈ ue, ö ≈ oe, etc.), not a misspelling of
 # "use"/"due". Used in the german-teacher wayfinder map/tickets and its prototype code.
 ue = "ue"
+# `ron`'s serialization module, `ron::ser` (docs/stacks/game.md), not a misspelling of "set".
+ser = "ser"
 # German headwords in apps/german-teacher/src/data/vocabulary.json that happen to look like
 # misspellings of similar English words.
 adresse = "adresse"
