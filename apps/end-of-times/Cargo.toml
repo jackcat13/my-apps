@@ -9,6 +9,10 @@ publish = false
 [dependencies]
 anyhow = "1"
 bevy = "0.20.1"
+etcetera = "0.11.0"
+ron = "0.12.3"
+serde = { version = "1.0.230", features = ["derive"] }
+thiserror = "2.0.21"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 

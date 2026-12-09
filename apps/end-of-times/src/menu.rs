@@ -15,6 +15,8 @@ use bevy::ui::Pressed;
 use bevy::ui_widgets::{Activate, Button};
 use core::f32::consts::TAU;
 
+use crate::run::AppState;
+
 const BACKGROUND_IMAGE: &str = "images/generated/main_menu_background.png";
 const PIXEL_FONT: &str = "fonts/PressStart2P-Regular.ttf";
 
@@ -60,8 +62,11 @@ pub struct MenuPlugin;
 
 impl Plugin for MenuPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, spawn_menu)
-            .add_systems(Update, (twinkle_stars, drift_embers, style_menu_buttons))
+        app.add_systems(OnEnter(AppState::Menu), spawn_menu)
+            .add_systems(
+                Update,
+                (twinkle_stars, drift_embers, style_menu_buttons).run_if(in_state(AppState::Menu)),
+            )
             .add_observer(on_menu_action_activated);
     }
 }
@@ -86,6 +91,7 @@ fn spawn_menu(mut commands: Commands, asset_server: Res<AssetServer>) {
                 image_mode: NodeImageMode::Stretch,
                 ..default()
             },
+            DespawnOnExit(AppState::Menu),
         ))
         .with_children(|root| {
             spawn_stars(root);
@@ -260,18 +266,26 @@ fn style_menu_buttons(
     }
 }
 
-/// Logs which menu entry was activated. Each entry is a placeholder until the run, skills-tree
-/// and settings screens exist; this only confirms the click was routed correctly.
+/// Routes a menu button activation: "New run" starts a run, the rest are placeholders until
+/// the skills-tree and settings screens exist.
 #[expect(
     clippy::needless_pass_by_value,
-    reason = "On<E> is a Bevy SystemParam (observer trigger); taken by value, not by reference"
+    reason = "On<E> and ResMut<T> are Bevy SystemParams (observer trigger, state handle); \
+               taken by value, not by reference"
 )]
-fn on_menu_action_activated(event: On<Activate>, actions: Query<&MenuAction>) {
+fn on_menu_action_activated(
+    event: On<Activate>,
+    actions: Query<&MenuAction>,
+    mut next_state: ResMut<NextState<AppState>>,
+) {
     let Ok(action) = actions.get(event.entity) else {
         return;
     };
     match action {
-        MenuAction::NewRun => tracing::info!("menu: new run selected (not yet implemented)"),
+        MenuAction::NewRun => {
+            tracing::info!("menu: new run selected");
+            next_state.set(AppState::InRun);
+        }
         MenuAction::SkillsTree => {
             tracing::info!("menu: skills tree selected (not yet implemented)");
         }
