@@ -1,0 +1,11 @@
+torch
+diffusers
+transformers
+accelerate
+peft
+safetensors
+huggingface_hub
+Pillow
+numpy
+rembg
+onnxruntime
