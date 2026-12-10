@@ -1,11 +1,16 @@
 //! Isometric pixel-art base-building survival game with run-based incremental meta-progression
 
 mod menu;
+mod run;
+mod save;
+mod world;
 
 use anyhow::{Result, anyhow};
 use bevy::log::LogPlugin;
 use bevy::prelude::*;
 use menu::MenuPlugin;
+use run::{GameSave, RunPlugin};
+use world::WorldPlugin;
 
 /// Background behind the isometric scene: deep purple-blue ambient, per the design's
 /// locked art direction (`docs/new-game-design.md`).
@@ -16,12 +21,17 @@ const BACKGROUND: Color = Color::srgb(0.078, 0.059, 0.141);
 /// [`MinimalPlugins`] in tests, with no window, GPU or audio device required.
 fn configure(app: &mut App) {
     app.insert_resource(ClearColor(BACKGROUND))
-        .add_systems(Startup, spawn_camera);
+        .add_systems(Startup, spawn_camera)
+        .add_plugins(RunPlugin);
 }
 
 /// Runs the application to completion.
 pub fn run() -> Result<()> {
     tracing::info!("end-of-times started");
+    // `.context()` is ambiguous with `bevy_ecs::error::ContextExt` from the `bevy::prelude::*`
+    // glob import above; call `anyhow::Context` explicitly to disambiguate.
+    let save_data = anyhow::Context::context(save::load(), "failed to load save data")?;
+
     let mut app = App::new();
     app.add_plugins(
         DefaultPlugins
@@ -37,7 +47,8 @@ pub fn run() -> Result<()> {
             .disable::<LogPlugin>(),
     );
     configure(&mut app);
-    app.add_plugins(MenuPlugin);
+    app.insert_resource(GameSave(save_data));
+    app.add_plugins((MenuPlugin, WorldPlugin));
     match app.run() {
         AppExit::Success => Ok(()),
         AppExit::Error(code) => Err(anyhow!("app exited with code {code}")),
