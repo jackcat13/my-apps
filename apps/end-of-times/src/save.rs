@@ -1,5 +1,5 @@
 //! Persists Dark essence between runs: the only piece of state this slice carries across
-//! process restarts (`docs/new-game-design.md`'s "What carries over between runs?").
+//! process restarts (`apps/end-of-times/docs/design.md`'s "What carries over between runs?").
 //!
 //! Saved as RON rather than this repo's usual `serde_json`/`toml` (see `docs/stacks/game.md`,
 //! "Persistence"): a game save is hand-inspected and edited during development far more often
