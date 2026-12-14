@@ -10,7 +10,7 @@ the repo's first app of kind `game`; the engine decision made here (Bevy) is int
 `docs/stack.md`'s "Game" row and a new `docs/stacks/game.md`.
 
 A layout/palette reference mockup went through three rounds at
-[`new-game-visual.html`](new-game-visual.html): an isometric scene (main building, palisade
+[`design-visual.html`](design-visual.html): an isometric scene (main building, palisade
 wall, converging monsters, a defender, Timber/Stone resource nodes) with a dark HUD showing the
 Dark essence/Timber-Stone counters, main-building health, a wave counter with a boss-checkpoint
 pip, a surge timer, and a build menu reflecting the MVP slice (one unlocked building, locked
@@ -24,11 +24,59 @@ fidelity (see "Art direction" below and the Open threads note on art production)
 The agreed look, to hand to whoever produces final art (an artist, or an AI-image/pixel-art
 tool, later): isometric camera; a cool, desaturated purple-blue ambient palette broken only by
 warm orange/pink torch and Dark-essence glow as the sole saturated accent; monsters as near-
-black silhouettes with a single thin rim-light edge and minimal internal detail, in the manner
-of *Inmost*; architecture and ground tiles with real hand-painted weathering (cracks, moss,
-mortar lines, worn edges) rather than flat fills, in the manner of the isometric-ruin reference
-the user supplied. These two references remain the ground truth for style; style inspiration
-only, not content to copy.
+black silhouettes (almost solid black fill — no visible mid-tone gray or internal color) with a
+single thin rim-light edge and minimal internal detail, in the manner of *Inmost*; architecture
+and ground tiles with real hand-painted weathering (cracks, moss, mortar lines, worn edges)
+rather than flat fills, in the manner of the isometric-ruin reference the user supplied. These
+two references remain the ground truth for style; style inspiration only, not content to copy.
+`apps/end-of-times/assets/images/generated/main_menu_background.png` is the first approved Nano
+Banana Pro output that actually hits this look (hard crushed-black lighting, near-solid-black
+monster silhouettes, organic weathered ground, no invented clutter) — treat it as the primary
+in-game reference for every asset generated after it, alongside the two references above.
+
+The four clauses in bold below are standing prompt wording for `sprite-prompt`/
+`sprite-animation-prompt` (`apps/end-of-times/.claude/skills/`) — read them as named, separable
+pieces, not one quote to paste whole: a prompt never includes a sub-clause (silhouette/rim-light,
+weathering) for an element its subject doesn't actually contain, since asking for weathered
+architecture in a prompt with no building is exactly what invites the model to invent one. Two
+rounds of Nano Banana Pro output for `main_menu_background` both drifted toward Gemini's generic
+pixel-art default rather than this game's own look: round 1 added unrequested ruined walls/rubble
+and used smooth painterly shading (addressed by the Fidelity constraints clause below); round 2
+fixed both of those but still showed mid-gray, visibly detailed monsters instead of near-black
+silhouettes, a soft smooth radial-vignette light falloff instead of *Inmost*'s hard, high-contrast
+look, and a generic repeating diamond/checkerboard tile floor nothing in the prompt asked for
+(addressed by the strengthened silhouette wording above and the Lighting treatment / Fidelity
+constraints clauses below). Tighten these clauses further (here, so both skills pick it up) if
+drift of this kind recurs.
+
+**Rendering context** (state this first, verbatim, in every asset-generation prompt): this art is
+for a 2D isometric pixel-art base-building survival game, rendered from a fixed isometric camera
+inside a 2D game engine (Bevy) as **true pixel art** — hard-edged pixel blocks at a visibly low,
+blocky resolution, flat limited-color regions, no anti-aliased or soft edges — not a 3D render,
+not a top-down or side-view game, not a smooth painterly digital illustration, and not a photo
+or painting meant to be viewed at an angle other than this fixed isometric one.
+
+**Ambiance** (state this second, verbatim, in every asset-generation prompt, right after the
+Rendering context clause): an original, dark, human-vs-horde world — humans surviving hordes of
+monsters in a bleak, embattled setting, tense and survival-horror in mood rather than
+whimsical, heroic, or cartoonish.
+
+**Lighting treatment** (state this whenever the subject includes any light source — torch,
+campfire, Dark-essence glow — right after the Ambiance clause): hard, high-contrast lighting
+with crushed, true-black shadows, in the manner of *Inmost* — light pools tightly around its
+source and drops off abruptly into darkness, not a smooth, wide, soft-edged radial gradient or
+vignette; avoid generic even/ambient scene lighting.
+
+**Fidelity constraints** (state this last, verbatim, in every asset-generation prompt, after the
+subject and style phrases): generate only the elements explicitly named above — no additional
+props, rubble, debris, extra walls, foliage, or background clutter invented to fill empty space;
+an empty or plain area in the description should render empty or plain, not populated with
+unstated detail. Ground/floor surfaces should read as organic and irregular (packed dirt, broken
+stone, uneven ground) — not a uniform repeating diamond/checkerboard tile grid — unless the
+subject explicitly calls for built, patterned flooring. Render as genuine pixel art (visible
+pixel grid, flat color blocks, limited palette per object) — not Gemini's default
+semi-realistic, softly-shaded, painterly game-art style, which reads as generic rather than
+this game's own look.
 
 ## Terms
 

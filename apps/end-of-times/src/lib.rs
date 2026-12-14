@@ -13,7 +13,7 @@ use run::{GameSave, RunPlugin};
 use world::WorldPlugin;
 
 /// Background behind the isometric scene: deep purple-blue ambient, per the design's
-/// locked art direction (`docs/new-game-design.md`).
+/// locked art direction (`apps/end-of-times/docs/design.md`).
 const BACKGROUND: Color = Color::srgb(0.078, 0.059, 0.141);
 
 /// Registers this app's own resources and systems, regardless of which plugin group runs

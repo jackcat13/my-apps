@@ -27,7 +27,8 @@ Isometric pixel-art base-building survival game with run-based incremental meta-
 - Game-specific resources and systems are registered by `configure(&mut App)`, kept separate
   from the plugin group so tests can run it under `MinimalPlugins` (headless: no window, GPU,
   or audio device) instead of `DefaultPlugins`.
-- Design reference: `docs/new-game-design.md` (locked decisions, art direction, open threads).
+- Design reference: `apps/end-of-times/docs/design.md` (locked decisions, art direction, open
+  threads).
 
 <!-- Main modules and how data flows between them. Keep it short. -->
 
@@ -49,40 +50,73 @@ just check apps/end-of-times  # from the repo root: the full gate, what CI runs
 
 ## Asset generation
 
-`tools/gen-assets/` is a local, open-source image-generation pipeline for this game's art,
-replacing earlier hand-coded procedural placeholder art.
+Art (static sprites and backgrounds) is produced **manually with Nano Banana Pro** (Google's
+Gemini image model), not by a script. There is no `tools/gen-assets/` anymore: an earlier local
+pipeline (Stable Diffusion XL + a pixel-art LoRA, run through `diffusers` on-device) was tried
+and dropped — it faked pixel art by pixelating genuinely blurry diffusion output, which left
+noisy/antialiased edges no post-process fully fixed. See git history on this file for that
+pipeline if it's ever worth revisiting.
 
-- **Model: Stable Diffusion XL base 1.0 + the `nerijs/pixel-art-xl` LoRA**, run locally through
-  `diffusers` on the machine's own GPU (MPS on Apple Silicon). Both are open-weights and
-  downloaded once from Hugging Face into the usual `~/.cache/huggingface` cache — no API key,
-  no per-image cost, no external service.
-- `requirements.txt` + a per-tool `.venv` (gitignored) hold the Python side; nothing here
-  touches the Rust build or `just check`. Also local/open-weights: `rembg` (background
-  removal, used for `--transparent` sprites — see below).
-- `prompts.toml` holds one named prompt per asset under `[assets.<name>]`, plus a shared
-  `[style]` prompt/negative-prompt pair. Keep the style wording aligned with
-  `docs/new-game-design.md`'s "Art direction" section so every asset reads as one game.
-  Add a new sprite by adding a new `[assets.<name>]` entry, not by hand-editing a one-off
-  script. Generate at **1024x1024 or another SDXL bucket resolution** (e.g. 1344x768) —
-  SDXL composes poorly below ~768px, producing garbled results; the `pixel_size` field (not
-  the generation resolution) is what controls the blocky, low-res *look*. For a sprite meant
-  to be transparent, describe a single centered subject ("one isolated object, nothing else
-  in the scene") — the model reliably ignores instructions about background *color*
-  (it keeps the style prompt's own palette), so don't rely on asking for a specific
-  background to key out.
-- `generate.py <asset>` generates one asset: SDXL+LoRA text-to-image, then post-processing
-  (background removal via `rembg` for sprites generated with `--transparent`, a pixelation
-  pass, and palette quantization) so raw diffusion output reads as clean pixel art rather
-  than a blurry photo. Output goes to `assets/images/generated/<asset>.png`. `--list` shows
-  the available asset keys; `--seed` makes a result reproducible.
-- Regenerating an asset is a deliberate, reviewed step (new prompt, new seed), not part of
-  `cargo build`: generated images are committed like any other asset.
-- An asset can have named color/look variants under `[assets.<name>.variants.<variant>]`
-  (just a `prompt` override; size/`pixel_size` stay the asset's own). Generate one with
-  `generate.py <asset> --variant <variant>`; output goes to
-  `assets/images/generated/<asset>_<variant>.png`, next to the asset's own default output.
-  Use this for deliberate per-type variety (e.g. different monster colors for different
-  enemy tiers), not as a way to walk back the base prompt's art direction.
+- **Where:** the Gemini app (gemini.google.com, or its desktop/mobile app), Nano Banana Pro
+  image generation, under a **Google AI Pro or Ultra subscription** (flat monthly fee).
+  Deliberately *not* the Gemini API, `gemini-cli`, or an MCP connector: Google bills those
+  pay-as-you-go, separately from the subscription (subscription plan benefits only apply inside
+  the AI Studio/Gemini app web UI, per Google's own docs) — wiring this back into a script would
+  reintroduce open-ended per-call cost, which is exactly what moving off the local pipeline was
+  meant to avoid. Don't script this without first agreeing an explicit Cloud Billing budget cap
+  with the user.
+- **Process:** describe the subject, reusing `apps/end-of-times/docs/design.md`'s "Art direction"
+  wording so every asset reads as one game. Generate every asset for this app in the *same*
+  chat thread, not a fresh one per asset — Gemini uses that shared context to keep assets
+  stylistically related, and it's what makes variants (below) work. Iterate by chatting ("make
+  it darker", "simplify the silhouette") until the result reads well. Use the `sprite-prompt`
+  skill to draft the prompt text itself — it enforces reusing the exact wording of prior
+  approved assets instead of letting phrasing drift between them, and logs each approved
+  prompt to `assets/images/generated/PROMPTS.md` (the nearest thing to a seed/prompt file now
+  that generation is manual).
+- **Variants** (e.g. different monster colors per tier): ask for a recolor of the
+  already-approved image in the same thread, rather than a fresh prompt — reusing the approved
+  image is what keeps a variant recognizably the same creature instead of a different one, and
+  is Nano Banana Pro's actual strength over the old pipeline.
+- **Transparency:** the model doesn't output a transparent PNG directly. Generate on a plain
+  single-color background and key it out afterward by hand (any image editor's background
+  removal/magic-wand tool) — keep this step manual too, there's no script for it.
+- Save the result to `assets/images/generated/<asset>.png` and commit it like any other asset,
+  same as before.
+
+## Monster sprite facing
+
+The enemy currently renders as one of 8 static, pre-rendered compass-direction poses — not an
+animated walk cycle. `src/world.rs`'s `update_enemy_facing_sprite` buckets the enemy's current
+movement direction (always straight toward the building, per `run::move_enemies`) into one of 8
+45-degree sectors and swaps `Sprite.image` to the matching file in
+`assets/images/generated/monster_directions/` (`monster_grunt_{n,ne,e,se,s,sw,w,nw}.png`), only
+reloading when the sector actually changes (tracked by the `EnemyFacing` component).
+
+These 8 images were produced freehand in the Gemini app (not via the `sprite-prompt` skill) by
+asking Nano Banana Pro for an 8-direction sprite sheet and splitting it into individual files;
+no prompt is logged for them in `PROMPTS.md` since they weren't drafted through that skill's
+flow. Their art style (detailed anatomy, painterly shading) deliberately does not match
+`docs/design.md`'s documented near-black-silhouette monster look — that's a gameplay-sprite
+exception the main-menu/background art direction doesn't apply to; don't "fix" this by editing
+`docs/design.md` without asking first.
+
+Per-direction poses are static; there's no walk-cycle animation yet (each direction still shows
+only one frame while moving). `assets/images/generated/monster_grunt_walk.png` is an orphaned
+leftover from an earlier walk-cycle-sheet approach (`TextureAtlasLayout`-based frame cycling,
+since removed from `world.rs`) and is not currently loaded by any code — revisit it if/when
+per-direction walk animation is actually built.
+
+## Main building art
+
+`assets/images/generated/main_building.png` (loaded by `world.rs`'s `apply_building_sprite`, the
+`MainBuilding`/"town center" sprite) is a gothic haunted-house illustration the user supplied
+directly, replacing an earlier plain stone-tower asset. Like the `monster_directions` art above,
+it wasn't drafted through the `sprite-prompt` skill, so no prompt is logged in `PROMPTS.md`.
+Downscaled to 512px on its long edge and had its already-transparent background's stray
+low-alpha noise (webp compression artifacts) zeroed out before committing — both done
+programmatically, not through the manual Gemini-app process `## Asset generation` above
+describes, since this image didn't come from that pipeline.
 
 ## UI fonts
 
@@ -91,34 +125,17 @@ replacing earlier hand-coded procedural placeholder art.
   generic/inconsistent next to them. "Press Start 2P" by The Press Start 2P Project Authors,
   SIL Open Font License 1.1, downloaded from Google Fonts' public GitHub repo
   (`github.com/google/fonts`, `ofl/pressstart2p/`). `assets/fonts/OFL.txt` is its license text,
-  kept alongside the font as the OFL requires. Not locally generated (unlike the image
-  pipeline below) since a pixel *font* with full glyph coverage isn't something the SDXL/LoRA
-  image pipeline can produce; an existing open, permissively-licensed one was reused instead.
+  kept alongside the font as the OFL requires. Not generated like the image assets above since
+  a pixel *font* with full glyph coverage isn't something the image-generation process above
+  reliably produces; an existing open, permissively-licensed one was reused instead.
   Because the font is dense/blocky per pixel, UI text using it runs noticeably smaller than
   the same text would in a normal font (e.g. the title is 32px, button labels 14px).
 
 ## Notes and pitfalls
 
-- Even with "one isolated object, nothing else in the scene" in the prompt, the LoRA still
-  has a strong bias toward multi-panel sprite sheets for some subjects (seen with buildings
-  and wall segments) and toward over-tight crops that cut the subject off at the canvas edge.
-  Fixes that worked: add `sprite sheet, tileset, multiple objects, grid layout, collage,
-  cropped, cut off, out of frame` (etc.) to the negative prompt, and add explicit framing
-  margin language ("centered in frame with empty margin around it, small enough to fit fully
-  in frame, not cropped") to the asset's own prompt.
-- The model also tends to override instructions about a *subject's* color (not just
-  background color) with its own palette bias — a monster asked for "near-black silhouette"
-  came out solid lavender on the first try. Front-loading the color instruction as the very
-  first words of the prompt (before the style tags, ahead of CLIP's 77-token truncation) and
-  stating it twice in different words fixed it.
-- The model is unreliable at placing a small, clearly-distant secondary subject (e.g. monster
-  silhouettes near the horizon) in a wide establishing shot that also has a distinct
-  foreground subject. Across a dozen+ seeds and several phrasings ("tiny", "far away", "in the
-  midground between the figure and the horizon, clearly smaller and further back") it either
-  omits them, turns them into misread rock/tent shapes, crowds them close to the foreground
-  subject instead of at a distance, or (with "tiny") collapses the whole composition into a
-  single-subject icon layout. One seed got a convincing result once, but it wasn't
-  reproducible by seed alone once the surrounding wording changed. `main_menu_background` was
-  finalized without distant monsters for this reason — composition quality and night-scene
-  mood were prioritized over including them.
+- Nothing Nano-Banana-Pro-specific has been learned yet — add findings here as the manual
+  process above gets used for real (prompt phrasings that work, where it needs re-rolls, etc.).
+  Earlier notes about LoRA framing bias, CLIP color overrides, and distant-subject placement
+  were specific to the dropped local SDXL+LoRA pipeline; see git history on this file if that's
+  ever relevant again.
 <!-- Things learned while working on this app. If one turns out to be general, propose moving it to docs/. -->

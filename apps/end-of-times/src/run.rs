@@ -1,5 +1,5 @@
 //! The in-run gameplay slice: one main building under siege from a continuous, escalating
-//! spawn of one enemy type (`docs/new-game-design.md`'s MVP slice: "one resource, one
+//! spawn of one enemy type (`apps/end-of-times/docs/design.md`'s MVP slice: "one resource, one
 //! building type, one enemy type — but with the persistent meta-currency from the start"). A
 //! run always ends when the main building's health reaches zero; essence earned from kills
 //! along the way is persisted the moment that happens, so it carries into the next run even
@@ -30,8 +30,10 @@ pub enum AppState {
 
 /// The main building never moves, so its position is a constant rather than a queried
 /// `Transform` — this keeps every combat system free of a `MainBuilding`/`Enemy` query
-/// conflict over `Transform` access.
-const BUILDING_POSITION: Vec3 = Vec3::ZERO;
+/// conflict over `Transform` access. `pub(crate)` so `world::WorldPlugin` can derive an
+/// enemy's facing direction (toward this point, matching `move_enemies` below) without
+/// duplicating it.
+pub(crate) const BUILDING_POSITION: Vec3 = Vec3::ZERO;
 
 const BUILDING_MAX_HEALTH: f32 = 200.0;
 /// Headless placeholder color for [`spawn_building`]'s `Sprite`, used as-is under
@@ -53,10 +55,15 @@ const ENEMY_DARK_ESSENCE_REWARD: u32 = 1;
 /// See [`BUILDING_COLOR`]'s doc comment — same headless-placeholder arrangement.
 const ENEMY_COLOR: Color = Color::srgb(0.05, 0.05, 0.07);
 pub(crate) const ENEMY_SIZE: Vec2 = Vec2::splat(40.0);
+/// How far a spawned enemy's size can stray from [`ENEMY_SIZE`], as a fraction of it — 0.5
+/// means anywhere from half to one-and-a-half times the base size.
+const ENEMY_SIZE_VARIANCE: f32 = 0.5;
 
 /// Brief bright flash where an enemy dies on contact, so a kill reads as an impact instead of
-/// a silent despawn.
-const DEATH_FLASH_COLOR: Color = Color::WHITE;
+/// a silent despawn. An ember tone (not a flat white square) so it reads as deliberate VFX
+/// rather than a missing-texture glitch; it also shrinks and fades out over its lifetime
+/// (`despawn_expired_fx`) instead of popping in and out at full size.
+const DEATH_FLASH_COLOR: Color = Color::srgb(1.0, 0.55, 0.2);
 const DEATH_FLASH_SIZE: Vec2 = Vec2::splat(34.0);
 const DEATH_FLASH_LIFETIME: Duration = Duration::from_millis(160);
 
@@ -69,6 +76,10 @@ const SPAWN_RAMP_PER_SECOND: Duration = Duration::from_millis(30);
 /// Scatters spawn angles around the building without a real RNG dependency, the same trick
 /// `menu.rs` uses for its ambient star/ember placement.
 const SCATTER_STEP: f32 = 0.618_034;
+/// Scatters enemy size scale the same way as `SCATTER_STEP`, but through a different
+/// irrational step so the two sequences don't stay in lockstep (an enemy's size ending up
+/// visibly correlated with its spawn angle).
+const SIZE_SCATTER_STEP: f32 = 0.381_966;
 
 /// Health shared by the main building and enemies.
 #[derive(Component, Debug)]
@@ -80,6 +91,12 @@ struct Health {
 /// zero. `pub(crate)` so `world::WorldPlugin` can find it to swap in its real sprite.
 #[derive(Component, Debug)]
 pub(crate) struct MainBuilding;
+
+/// How much bigger or smaller than [`ENEMY_SIZE`] one specific enemy renders, set once at spawn
+/// so it keeps the same scale for its whole lifetime. `pub(crate)` so `world::WorldPlugin` can
+/// read it when it swaps in the real sprite.
+#[derive(Component, Debug)]
+pub(crate) struct EnemySizeScale(pub(crate) f32);
 
 /// Marks the one enemy type in this slice. `pub(crate)` so `world::WorldPlugin` can find it to
 /// swap in its real sprite.
@@ -190,18 +207,22 @@ fn spawn_enemies(
     #[expect(
         clippy::cast_precision_loss,
         reason = "the scatter counter stays small across one run; exact f32 conversion is not \
-                   required for a scatter angle"
+                   required for a scatter angle or size scale"
     )]
-    let angle = spawn_timer.scatter as f32 * SCATTER_STEP * TAU;
+    let scatter = spawn_timer.scatter as f32;
+    let angle = scatter * SCATTER_STEP * TAU;
     let position =
         BUILDING_POSITION + Vec3::new(angle.cos(), angle.sin(), 0.0) * ENEMY_SPAWN_RADIUS;
+    let size_scale =
+        1.0 + ((scatter * SIZE_SCATTER_STEP).fract() - 0.5) * (2.0 * ENEMY_SIZE_VARIANCE);
 
     commands.spawn((
         Enemy,
+        EnemySizeScale(size_scale),
         Health {
             current: ENEMY_MAX_HEALTH,
         },
-        Sprite::from_color(ENEMY_COLOR, ENEMY_SIZE),
+        Sprite::from_color(ENEMY_COLOR, ENEMY_SIZE * size_scale),
         Transform::from_translation(position),
         DespawnOnExit(AppState::InRun),
     ));
@@ -257,6 +278,9 @@ fn spawn_death_flash(commands: &mut Commands, at: Vec3) {
     ));
 }
 
+/// Also shrinks and fades each FX sprite out over its lifetime (see [`DEATH_FLASH_COLOR`]'s
+/// doc comment) rather than just deleting it once the timer runs out, so it reads as a quick
+/// burst instead of a flat rectangle that's there one frame and gone the next.
 #[expect(
     clippy::needless_pass_by_value,
     reason = "Res<T> is a Bevy SystemParam; systems take it by value, not by reference"
@@ -264,10 +288,16 @@ fn spawn_death_flash(commands: &mut Commands, at: Vec3) {
 fn despawn_expired_fx(
     time: Res<Time>,
     mut commands: Commands,
-    mut fx: Query<(Entity, &mut FxLifetime)>,
+    mut fx: Query<(Entity, &mut FxLifetime, &mut Sprite)>,
 ) {
-    for (entity, mut fx) in &mut fx {
+    for (entity, mut fx, mut sprite) in &mut fx {
         fx.0.tick(time.delta());
+        let remaining = fx.0.fraction_remaining();
+        sprite.color.set_alpha(remaining);
+        // Scaled from the fixed `DEATH_FLASH_SIZE` (the only FX today), not the sprite's own
+        // current size, so this shrinks linearly with `remaining` instead of compounding frame
+        // over frame.
+        sprite.custom_size = Some(DEATH_FLASH_SIZE * remaining);
         if fx.0.just_finished() {
             commands.entity(entity).despawn();
         }
