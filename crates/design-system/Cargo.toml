@@ -7,7 +7,7 @@ description = "Kind-agnostic GUI design tokens and theme, with an egui adapter"
 publish = false
 
 [dependencies]
-egui = { version = "0.37", optional = true }
+egui = { version = "0.38", optional = true }
 
 [features]
 egui = ["dep:egui"]
