@@ -50,7 +50,14 @@ const ENEMY_CONTACT_DAMAGE: f32 = 10.0;
 /// Roughly `BUILDING_SIZE`'s half-extent plus `ENEMY_SIZE`'s, so contact fires when the two
 /// sprites actually touch on screen rather than at an arbitrary distance.
 const ENEMY_CONTACT_RADIUS: f32 = 70.0;
-const ENEMY_SPAWN_RADIUS: f32 = 360.0;
+/// How long, in seconds, the first enemy of a run takes to reach the building from its spawn
+/// ring — the time the player gets to start building before anything arrives. Drives
+/// [`ENEMY_SPAWN_RADIUS`] below; `world::GROUND_SIZE` is in turn sized off that radius, so
+/// changing either this or [`ENEMY_MOVE_SPEED`] grows or shrinks the ground to match.
+const ENEMY_ARRIVAL_TIME_SECS: f32 = 120.0;
+/// `pub(crate)` so `world::WorldPlugin` can size the ground texture to comfortably cover every
+/// enemy's spawn ring without hard-coding this distance a second time.
+pub(crate) const ENEMY_SPAWN_RADIUS: f32 = ENEMY_MOVE_SPEED * ENEMY_ARRIVAL_TIME_SECS;
 const ENEMY_DARK_ESSENCE_REWARD: u32 = 1;
 /// See [`BUILDING_COLOR`]'s doc comment — same headless-placeholder arrangement.
 const ENEMY_COLOR: Color = Color::srgb(0.05, 0.05, 0.07);
