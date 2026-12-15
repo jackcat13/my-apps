@@ -131,6 +131,15 @@ describes, since this image didn't come from that pipeline.
   Because the font is dense/blocky per pixel, UI text using it runs noticeably smaller than
   the same text would in a normal font (e.g. the title is 32px, button labels 14px).
 
+## Verification
+
+AI agents must not run the application (`cargo run`, launching the built binary, the `run`
+skill, or any simulator/screenshot tooling) to verify a change. The game needs a window, GPU
+and audio device, and running it would require granting an agent broad access to the machine —
+not something to do automatically. Verify with `just check apps/end-of-times`, headless tests
+under `MinimalPlugins` (see Architecture above), and code review instead; if visual/gameplay
+confirmation is actually needed, ask the user to run it and report back.
+
 ## Notes and pitfalls
 
 - Nothing Nano-Banana-Pro-specific has been learned yet — add findings here as the manual
