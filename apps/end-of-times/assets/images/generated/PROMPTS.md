@@ -50,6 +50,50 @@ the new process — once redone, log it below like any other asset.
   softly-shaded, painterly game-art style, which reads as generic rather than this game's own
   look.
 
+## ground_tile
+
+- Date: 2026-12-15
+- Output: `ground_tile.png` (generated at 2000x2000 on a transparent background; cropped to the
+  diamond's bounding box and resized to 1984x992 — an exact 2:1 dimetric ratio. A single isolated
+  diamond tiled edge-to-edge in a plain grid only fills half the true isometric lattice (the
+  diamond's own transparent corners meet at each 2x2 tile junction and leave a second,
+  diamond-shaped gap showing the scene's clear color) — true seamless coverage needs both
+  interlocking diamond families. Rather than re-generating a second asset, the approved image
+  was completed programmatically: offset a copy of itself by half a tile width/height with
+  wraparound, then alpha-composited the original back on top. This reuses only the
+  already-approved art (no invented content) and happens to read better than a visible diamond
+  grid — the result is a fully opaque, continuous texture with no visible tile seams at all,
+  which is closer to `docs/design.md`'s "organic, not a uniform repeating diamond" guidance than
+  the original isolated-diamond render was).
+- Prompt: This art is for a 2D isometric pixel-art base-building survival game, rendered from a
+  fixed isometric camera inside a 2D game engine (Bevy) as true pixel art — hard-edged pixel
+  blocks at a visibly low, blocky resolution, flat limited-color regions, no anti-aliased or
+  soft edges — not a 3D render, not a top-down or side-view game, not a smooth painterly digital
+  illustration, and not a photo or painting meant to be viewed at an angle other than this fixed
+  isometric one. An original, dark, human-vs-horde world — humans surviving hordes of monsters
+  in a bleak, embattled setting, tense and survival-horror in mood rather than whimsical,
+  heroic, or cartoonish. Subject: a single seamless isometric ground tile for the main play
+  area — packed dirt and broken, weathered stone, uneven and organic rather than a flat or
+  uniform surface. It must be one diamond-shaped tile in a 2:1 isometric dimetric ratio (twice
+  as wide as it is tall, matching this game's tile proportions), drawn so that repeating it
+  edge-to-edge in a plain rectangular grid, with no manual offset, produces one continuous,
+  seamless ground floor with no visible seam at any edge — this tiling is a strict technical
+  requirement, not a stylistic choice, so the texture itself must still read as organic and
+  irregular rather than a mechanically repetitive pattern. A cool, desaturated purple-blue
+  ambient palette, no saturated accent color since this tile has no light source of its own;
+  real hand-painted weathering — cracks, moss, mortar lines, worn edges — rather than a flat
+  fill, in the manner of the isometric-ruin reference. One isolated object, nothing else in the
+  scene, centered in frame with empty margin around it, small enough to fit fully in frame, not
+  cropped, plain single flat-color background. Generate only the elements explicitly named
+  above — no additional props, rubble, debris, extra walls, foliage, or background clutter
+  invented to fill empty space; an empty or plain area in the description should render empty or
+  plain, not populated with unstated detail. Ground/floor surfaces should read as organic and
+  irregular (packed dirt, broken stone, uneven ground) — not a uniform repeating
+  diamond/checkerboard tile grid — unless the subject explicitly calls for built, patterned
+  flooring. Render as genuine pixel art (visible pixel grid, flat color blocks, limited palette
+  per object) — not Gemini's default semi-realistic, softly-shaded, painterly game-art style,
+  which reads as generic rather than this game's own look.
+
 <!-- ## <asset_name>
 
 - Date: <YYYY-MM-DD>
