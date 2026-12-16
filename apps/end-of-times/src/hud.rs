@@ -1,16 +1,20 @@
 //! The run's HUD: an elapsed-time clock and a screen-edge marker pointing toward the closest
-//! enemy, with its distance. Kept out of `run::RunPlugin` and never added under `MinimalPlugins`
-//! — same reasoning as `world.rs`: this loads the pixel font through a real `AssetServer` and
-//! projects world positions through a real `Camera`/`Window`, neither of which exist headless.
+//! enemy, with its distance. Also an FPS counter, shown in every screen (menu included), not
+//! just in a run. Kept out of `run::RunPlugin` and never added under `MinimalPlugins` — same
+//! reasoning as `world.rs`: this loads the pixel font through a real `AssetServer` and projects
+//! world positions through a real `Camera`/`Window`, neither of which exist headless.
 
 use core::time::Duration;
 
 use bevy::camera::Camera;
+use bevy::diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin};
 use bevy::prelude::*;
 use bevy::text::{FontSize, FontSmoothing};
 use bevy::window::{PrimaryWindow, Window};
 
-use crate::run::{AppState, BUILDING_POSITION, Enemy};
+use crate::run::{
+    AppState, BUILDING_MAX_HEALTH, BUILDING_POSITION, BUILDING_SIZE, Enemy, Health, MainBuilding,
+};
 
 const PIXEL_FONT: &str = "fonts/PressStart2P-Regular.ttf";
 const TEXT_PRIMARY: Color = Color::srgb(0.93, 0.89, 0.95);
@@ -20,6 +24,10 @@ const WARNING_COLOR: Color = Color::srgb(0.95, 0.56, 0.28);
 
 const TIMER_FONT_SIZE: f32 = 20.0;
 const DISTANCE_FONT_SIZE: f32 = 12.0;
+const FPS_FONT_SIZE: f32 = 14.0;
+/// Shown in place of a real reading before `FrameTimeDiagnosticsPlugin` has a delta to average
+/// (the very first frame) or if it ever reports no value.
+const FPS_PLACEHOLDER: &str = "-- FPS";
 
 /// How far from the window's edge the enemy marker stops, so it always stays fully on screen
 /// instead of clipping against the border.
@@ -48,21 +56,93 @@ struct EnemyMarker;
 #[derive(Component, Debug)]
 struct EnemyDistanceText;
 
-/// Owns the in-run HUD: the elapsed-time clock and the closest-enemy edge marker. See the module
-/// doc comment for why this is separate from `run::RunPlugin`.
+#[derive(Component, Debug)]
+struct FpsText;
+
+#[derive(Component, Debug)]
+struct BuildingHpTooltip;
+
+/// How far from the cursor the building HP tooltip is offset, so the text doesn't sit directly
+/// under (and get obscured by) the pointer.
+const HP_TOOLTIP_CURSOR_OFFSET: Vec2 = Vec2::new(16.0, 16.0);
+const HP_TOOLTIP_FONT_SIZE: f32 = 14.0;
+
+/// Owns the in-run HUD (the elapsed-time clock, the closest-enemy edge marker and the
+/// hover-over-building HP tooltip) and the always-on FPS counter. See the module doc comment
+/// for why this is separate from `run::RunPlugin`.
 #[derive(Debug, Default)]
 pub struct HudPlugin;
 
 impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<RunElapsed>()
+        app.add_plugins(FrameTimeDiagnosticsPlugin::default())
+            .init_resource::<RunElapsed>()
+            .add_systems(Startup, spawn_fps_counter)
+            .add_systems(Update, update_fps_text)
             .add_systems(OnEnter(AppState::InRun), (spawn_hud, reset_run_elapsed))
             .add_systems(
                 Update,
-                (tick_run_elapsed, update_timer_text, update_enemy_marker)
+                (
+                    tick_run_elapsed,
+                    update_timer_text,
+                    update_enemy_marker,
+                    update_building_hp_tooltip,
+                )
                     .chain()
                     .run_if(in_state(AppState::InRun)),
             );
+    }
+}
+
+/// Spawned once at startup, independent of `AppState` — the FPS counter is a dev/perf overlay,
+/// useful in the menu as much as mid-run, so unlike `spawn_hud`'s entities it has no
+/// `DespawnOnExit` and isn't tied to `OnEnter(AppState::InRun)`.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Res<T> is a Bevy SystemParam; systems take it by value, not by reference"
+)]
+fn spawn_fps_counter(mut commands: Commands, asset_server: Res<AssetServer>) {
+    commands.spawn((
+        Node {
+            position_type: PositionType::Absolute,
+            top: Val::Px(12.0),
+            right: Val::Px(12.0),
+            ..default()
+        },
+        Text::new(FPS_PLACEHOLDER),
+        TextFont {
+            font: asset_server.load(PIXEL_FONT).into(),
+            font_size: FontSize::Px(FPS_FONT_SIZE),
+            font_smoothing: FontSmoothing::None,
+            ..default()
+        },
+        TextColor(TEXT_PRIMARY),
+        FpsText,
+    ));
+}
+
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Res<T> is a Bevy SystemParam; systems take it by value, not by reference"
+)]
+fn update_fps_text(diagnostics: Res<DiagnosticsStore>, mut texts: Query<&mut Text, With<FpsText>>) {
+    let Ok(mut text) = texts.single_mut() else {
+        return;
+    };
+    let Some(fps) = diagnostics
+        .get(&FrameTimeDiagnosticsPlugin::FPS)
+        .and_then(bevy::diagnostic::Diagnostic::smoothed)
+    else {
+        text.0 = FPS_PLACEHOLDER.to_string();
+        return;
+    };
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "an FPS reading is always small enough for an i64 label; a fractional frame \
+                   rate doesn't matter for this HUD readout"
+    )]
+    {
+        text.0 = format!("{} FPS", fps.round() as i64);
     }
 }
 
@@ -121,7 +201,7 @@ fn spawn_hud(mut commands: Commands, asset_server: Res<AssetServer>) {
     commands.spawn((
         Text2d::new(String::new()),
         TextFont {
-            font: pixel_font.into(),
+            font: pixel_font.clone().into(),
             font_size: FontSize::Px(DISTANCE_FONT_SIZE),
             font_smoothing: FontSmoothing::None,
             ..default()
@@ -130,6 +210,25 @@ fn spawn_hud(mut commands: Commands, asset_server: Res<AssetServer>) {
         Transform::from_translation(Vec3::new(0.0, 0.0, MARKER_Z)),
         Visibility::Hidden,
         EnemyDistanceText,
+        DespawnOnExit(AppState::InRun),
+    ));
+
+    // Hidden until `update_building_hp_tooltip` finds the cursor over the building.
+    commands.spawn((
+        Node {
+            position_type: PositionType::Absolute,
+            ..default()
+        },
+        Text::new(String::new()),
+        TextFont {
+            font: pixel_font.into(),
+            font_size: FontSize::Px(HP_TOOLTIP_FONT_SIZE),
+            font_smoothing: FontSmoothing::None,
+            ..default()
+        },
+        TextColor(TEXT_PRIMARY),
+        Visibility::Hidden,
+        BuildingHpTooltip,
         DespawnOnExit(AppState::InRun),
     ));
 }
@@ -207,20 +306,27 @@ fn update_enemy_marker(
         return;
     }
 
-    let (Ok(center_viewport), Ok(enemy_viewport)) = (
-        camera.world_to_viewport(camera_transform, BUILDING_POSITION),
-        camera.world_to_viewport(camera_transform, closest.translation),
-    ) else {
+    let Ok(enemy_viewport) = camera.world_to_viewport(camera_transform, closest.translation) else {
         *marker_visibility = Visibility::Hidden;
         *text_visibility = Visibility::Hidden;
         return;
     };
 
-    let clamped_viewport = clamp_to_window_edge(
-        center_viewport,
-        enemy_viewport,
-        Vec2::new(window.width(), window.height()),
-    );
+    let viewport_size = Vec2::new(window.width(), window.height());
+    // The marker is an off-screen-threat indicator: once the closest enemy is actually visible
+    // on screen there's nothing left to point at, so hide it rather than drawing it right on
+    // top of (or clamped just short of) the enemy itself.
+    if is_onscreen(enemy_viewport, viewport_size) {
+        *marker_visibility = Visibility::Hidden;
+        *text_visibility = Visibility::Hidden;
+        return;
+    }
+
+    // The clamp pulls the marker back toward the *viewport's* center, not the building's — the
+    // building only sat at the viewport center back when the camera never moved; now that
+    // `crate::camera` pans it, anchoring on the building's own (possibly off-center, or even
+    // off-screen) viewport position pulled the marker away from the edge instead of along it.
+    let clamped_viewport = clamp_to_window_edge(viewport_size / 2.0, enemy_viewport, viewport_size);
     let Ok(marker_world) = camera.viewport_to_world_2d(camera_transform, clamped_viewport) else {
         *marker_visibility = Visibility::Hidden;
         *text_visibility = Visibility::Hidden;
@@ -243,6 +349,51 @@ fn update_enemy_marker(
     {
         text.0 = format!("{}", distance.round() as i64);
     }
+}
+
+/// Whether a viewport-space `point` falls within the window's visible rectangle `[0, size]`.
+fn is_onscreen(point: Vec2, size: Vec2) -> bool {
+    point.x >= 0.0 && point.x <= size.x && point.y >= 0.0 && point.y <= size.y
+}
+
+/// Shows the building's current/max HP next to the cursor while it hovers over the building,
+/// a plain `BUILDING_POSITION`-centered, `BUILDING_SIZE`-sized AABB in world space (same box
+/// `run::move_enemies`' contact check effectively treats as the building's extent).
+fn update_building_hp_tooltip(
+    windows: Query<&Window, With<PrimaryWindow>>,
+    camera: Query<(&Camera, &GlobalTransform)>,
+    building: Query<&Health, With<MainBuilding>>,
+    mut tooltip: Query<(&mut Node, &mut Text, &mut Visibility), With<BuildingHpTooltip>>,
+) {
+    let Ok((mut node, mut text, mut visibility)) = tooltip.single_mut() else {
+        return;
+    };
+    let (Ok(window), Ok((camera, camera_transform)), Ok(health)) =
+        (windows.single(), camera.single(), building.single())
+    else {
+        *visibility = Visibility::Hidden;
+        return;
+    };
+    let Some(cursor) = window.cursor_position() else {
+        *visibility = Visibility::Hidden;
+        return;
+    };
+    let Ok(cursor_world) = camera.viewport_to_world_2d(camera_transform, cursor) else {
+        *visibility = Visibility::Hidden;
+        return;
+    };
+
+    let offset_from_center = (cursor_world - BUILDING_POSITION.truncate()).abs();
+    let half_size = BUILDING_SIZE / 2.0;
+    if offset_from_center.x > half_size.x || offset_from_center.y > half_size.y {
+        *visibility = Visibility::Hidden;
+        return;
+    }
+
+    node.left = Val::Px(cursor.x + HP_TOOLTIP_CURSOR_OFFSET.x);
+    node.top = Val::Px(cursor.y + HP_TOOLTIP_CURSOR_OFFSET.y);
+    text.0 = format!("{:.0}/{:.0} HP", health.current, BUILDING_MAX_HEALTH);
+    *visibility = Visibility::Visible;
 }
 
 /// Clamps `point` to the rectangle `[margin, size.x - margin] x [margin, size.y - margin]`,
@@ -274,7 +425,7 @@ fn clamp_to_window_edge(center: Vec2, point: Vec2, size: Vec2) -> Vec2 {
 
 #[cfg(test)]
 mod tests {
-    use super::{clamp_to_window_edge, format_mm_ss};
+    use super::{clamp_to_window_edge, format_mm_ss, is_onscreen};
     use bevy::prelude::Vec2;
     use core::time::Duration;
 
@@ -301,5 +452,22 @@ mod tests {
         let clamped = clamp_to_window_edge(center, far_point, size);
         assert!(clamped.x < size.x);
         assert!((clamped.y - center.y).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn point_inside_the_viewport_is_onscreen() {
+        let size = Vec2::new(800.0, 600.0);
+        assert!(is_onscreen(size / 2.0, size));
+        assert!(is_onscreen(Vec2::ZERO, size));
+        assert!(is_onscreen(size, size));
+    }
+
+    #[test]
+    fn point_outside_the_viewport_is_not_onscreen() {
+        let size = Vec2::new(800.0, 600.0);
+        assert!(!is_onscreen(Vec2::new(-10.0, 300.0), size));
+        assert!(!is_onscreen(Vec2::new(810.0, 300.0), size));
+        assert!(!is_onscreen(Vec2::new(400.0, -10.0), size));
+        assert!(!is_onscreen(Vec2::new(400.0, 610.0), size));
     }
 }
