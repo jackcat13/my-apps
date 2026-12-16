@@ -35,7 +35,7 @@ pub enum AppState {
 /// duplicating it.
 pub(crate) const BUILDING_POSITION: Vec3 = Vec3::ZERO;
 
-const BUILDING_MAX_HEALTH: f32 = 200.0;
+pub(crate) const BUILDING_MAX_HEALTH: f32 = 200.0;
 /// Headless placeholder color for [`spawn_building`]'s `Sprite`, used as-is under
 /// `MinimalPlugins` (tests); in the real, windowed app `world::WorldPlugin` swaps it for the
 /// generated art the same frame the building spawns.
@@ -88,10 +88,11 @@ const SCATTER_STEP: f32 = 0.618_034;
 /// visibly correlated with its spawn angle).
 const SIZE_SCATTER_STEP: f32 = 0.381_966;
 
-/// Health shared by the main building and enemies.
+/// Health shared by the main building and enemies. `pub(crate)` so `hud::update_building_hp_tooltip`
+/// can read the building's current HP to show alongside `BUILDING_MAX_HEALTH`.
 #[derive(Component, Debug)]
-struct Health {
-    current: f32,
+pub(crate) struct Health {
+    pub(crate) current: f32,
 }
 
 /// Marks the player's single core structure; the run ends the moment its [`Health`] reaches
