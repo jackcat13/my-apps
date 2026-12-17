@@ -1,0 +1,5 @@
+.cache/
+*.glb
+*.fbx
+*.obj
+*.mtl

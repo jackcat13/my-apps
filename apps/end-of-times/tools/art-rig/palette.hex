@@ -1,0 +1,48 @@
+# End of Times — Master Palette (28 colors)
+# Derived from apps/end-of-times/assets/images/generated/main_menu_background.png
+# and the locked art direction in apps/end-of-times/docs/design.md.
+#
+# Structure:
+#   - Crushed Black & Void (outlines, deep shadows, monster silhouettes)
+#   - Cool Desaturated Purple-Blue Ramp (ambient stone, shadows, moonlit rim)
+#   - Weathered Earth / Timber / Moss Ramp (packed dirt, palisades, roofs)
+#   - Warm Campfire / Torch Ember Ramp (sole warm saturated accent)
+#   - Dark Essence Accent Ramp (resource nodes, monster eyes/rim accents)
+
+# Crushed Black & Void (2)
+#06050a
+#0e0b16
+
+# Cool Desaturated Purple-Blue Ambient Ramp (7)
+#161224
+#201b33
+#2c2645
+#3b3459
+#4e4670
+#655c8a
+#847aa8
+
+# Weathered Earth, Timber & Dead Moss Ramp (9)
+#1c1718
+#2b2220
+#3d3029
+#524034
+#6b5544
+#876e57
+#22261e
+#333a2a
+#4b543b
+
+# Warm Torch / Campfire Glow Ramp (6)
+#4a1510
+#7d2316
+#b83d1b
+#e86f27
+#ffaa3b
+#fff0ad
+
+# Dark Essence Accent Ramp (4)
+#3a124d
+#6e2087
+#b33fd1
+#eb94ff

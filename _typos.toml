@@ -1,4 +1,9 @@
 [default.extend-words]
+# Identifier-splitting artifact of "PNGs"/"PNG" (image format), not a misspelling of "ON".
+PN = "PN"
+# The Paeth predictor, the PNG filter algorithm used by end-of-times' atlas packer, not a
+# misspelling of "path".
+paeth = "paeth"
 # German umlaut-insensitive matching notation (ü ≈ ue, ö ≈ oe, etc.), not a misspelling of
 # "use"/"due". Used in the german-teacher wayfinder map/tickets and its prototype code.
 ue = "ue"
