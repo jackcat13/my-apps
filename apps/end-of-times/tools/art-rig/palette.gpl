@@ -1,0 +1,32 @@
+GIMP Palette
+Name: End of Times Master
+Columns: 8
+# Derived from main_menu_background.png and docs/design.md
+  6   5  10	Void Black
+ 14  11  22	Crushed Shadow
+ 22  18  36	Ambient Purple 1
+ 32  27  51	Ambient Purple 2
+ 44  38  69	Ambient Purple 3
+ 59  52  89	Ambient Purple 4
+ 78  70 112	Ambient Purple 5
+101  92 138	Ambient Purple 6
+132 122 168	Moonlit Rim
+ 28  23  24	Dark Earth
+ 43  34  32	Weathered Timber 1
+ 61  48  41	Weathered Timber 2
+ 82  64  52	Weathered Timber 3
+107  85  68	Weathered Timber 4
+135 110  87	Weathered Timber 5
+ 34  38  30	Dead Moss 1
+ 51  58  42	Dead Moss 2
+ 75  84  59	Dead Moss 3
+ 74  21  16	Ember Deep
+125  35  22	Ember Red
+184  61  27	Torch Orange
+232 111  39	Flame Mid
+255 170  59	Flame Bright
+255 240 173	Flame Core
+ 58  18  77	Essence Deep
+110  32 135	Essence Mid
+179  63 209	Essence Bright
+235 148 255	Essence Core

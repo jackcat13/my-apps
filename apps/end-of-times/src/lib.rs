@@ -46,6 +46,9 @@ pub fn run() -> Result<()> {
                 }),
                 ..default()
             })
+            // Pixel art requires nearest-neighbor texture sampling; Bevy's default linear filter
+            // blurs sprite edges and downscaled tiles (matches Msaa::Off / UiAntiAlias::Off below).
+            .set(ImagePlugin::default_nearest())
             // This app's own `tracing-subscriber` setup in `main.rs` already installs the
             // global subscriber; a second one from `LogPlugin` would only log an error.
             .disable::<LogPlugin>(),

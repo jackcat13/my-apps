@@ -1,0 +1,7 @@
+(
+    frame_width: 64,
+    frame_height: 64,
+    columns: 52,
+    rows: 8,
+    fps: 60.0,
+)
