@@ -12,14 +12,15 @@ use bevy::prelude::*;
 use bevy::text::{FontSize, FontSmoothing};
 use bevy::window::{PrimaryWindow, Window};
 
+use crate::iso::{GroundPosition, PX_PER_M_ACROSS, PX_PER_M_DEEP, PX_PER_M_UP};
 use crate::run::{
-    AppState, BUILDING_MAX_HEALTH, BUILDING_POSITION, BUILDING_SIZE, Enemy, Health, MainBuilding,
+    AppState, BUILDING_FOOTPRINT_HALF_M, BUILDING_MAX_HEALTH, Enemy, Health, MainBuilding,
 };
 
 const PIXEL_FONT: &str = "fonts/PressStart2P-Regular.ttf";
 const TEXT_PRIMARY: Color = Color::srgb(0.93, 0.89, 0.95);
-/// Also the enemy marker/distance-text color — reads as a warning, matching `run.rs`'s
-/// `DEATH_FLASH_COLOR` in spirit (both are HUD-only VFX, not world geometry).
+/// Also the enemy marker/distance-text color: torch orange, the one warm accent the art
+/// direction allows, so the warning reads against the cool night.
 const WARNING_COLOR: Color = Color::srgb(0.95, 0.56, 0.28);
 
 const TIMER_FONT_SIZE: f32 = 20.0;
@@ -32,12 +33,11 @@ const FPS_PLACEHOLDER: &str = "-- FPS";
 /// How far from the window's edge the enemy marker stops, so it always stays fully on screen
 /// instead of clipping against the border.
 const EDGE_MARGIN_PX: f32 = 24.0;
-/// Placeholder marker sprite, in the same spirit as `run.rs`'s `BUILDING_COLOR`/`ENEMY_COLOR` —
-/// a flat rectangle standing in for real directional-indicator art.
+/// Placeholder marker sprite: a flat rectangle standing in for real directional-indicator art.
 const MARKER_SIZE: Vec2 = Vec2::new(20.0, 8.0);
 /// Drawn far above the ground/building/enemies so the marker is never occluded by them.
 const MARKER_Z: f32 = 100.0;
-/// How far, in world units, the distance text sits inward (toward the screen center) from the
+/// How far, in screen pixels, the distance text sits inward (toward the screen center) from the
 /// marker itself, so the two don't overlap.
 const DISTANCE_TEXT_INSET: f32 = 20.0;
 
@@ -254,7 +254,7 @@ fn update_timer_text(elapsed: Res<RunElapsed>, mut texts: Query<&mut Text, With<
                Without filter at the call site"
 )]
 fn update_enemy_marker(
-    enemies: Query<&Transform, With<Enemy>>,
+    enemies: Query<(&Transform, &GroundPosition), With<Enemy>>,
     camera: Query<(&Camera, &GlobalTransform)>,
     window: Query<&Window, With<PrimaryWindow>>,
     mut marker: Query<
@@ -287,24 +287,14 @@ fn update_enemy_marker(
         return;
     };
 
-    let closest = enemies.iter().min_by(|a, b| {
-        a.translation
-            .distance_squared(BUILDING_POSITION)
-            .total_cmp(&b.translation.distance_squared(BUILDING_POSITION))
-    });
-    let Some(closest) = closest else {
+    let closest = enemies
+        .iter()
+        .min_by(|(_, a), (_, b)| a.0.length_squared().total_cmp(&b.0.length_squared()));
+    let Some((closest, ground)) = closest else {
         *marker_visibility = Visibility::Hidden;
         *text_visibility = Visibility::Hidden;
         return;
     };
-
-    let direction = (closest.translation - BUILDING_POSITION).truncate();
-    let distance = direction.length();
-    if distance <= f32::EPSILON {
-        *marker_visibility = Visibility::Hidden;
-        *text_visibility = Visibility::Hidden;
-        return;
-    }
 
     let Ok(enemy_viewport) = camera.world_to_viewport(camera_transform, closest.translation) else {
         *marker_visibility = Visibility::Hidden;
@@ -333,6 +323,8 @@ fn update_enemy_marker(
         return;
     };
 
+    // Pointed from the middle of the view, the same line the clamp above slid the marker along.
+    let direction = closest.translation.truncate() - camera_transform.translation().truncate();
     let angle = direction.y.atan2(direction.x);
     marker_transform.translation = marker_world.extend(MARKER_Z);
     marker_transform.rotation = Quat::from_rotation_z(angle);
@@ -343,11 +335,11 @@ fn update_enemy_marker(
     *text_visibility = Visibility::Visible;
     #[expect(
         clippy::cast_possible_truncation,
-        reason = "a world-space distance is always small enough for an i64 label; a fractional \
-                   meter doesn't matter for this HUD readout"
+        reason = "no grunt spawns more than a few hundred metres out, far inside i64; a \
+                   fractional metre doesn't matter for this HUD readout"
     )]
     {
-        text.0 = format!("{}", distance.round() as i64);
+        text.0 = format!("{} m", ground.0.length().round() as i64);
     }
 }
 
@@ -356,9 +348,8 @@ fn is_onscreen(point: Vec2, size: Vec2) -> bool {
     point.x >= 0.0 && point.x <= size.x && point.y >= 0.0 && point.y <= size.y
 }
 
-/// Shows the building's current/max HP next to the cursor while it hovers over the building,
-/// a plain `BUILDING_POSITION`-centered, `BUILDING_SIZE`-sized AABB in world space (same box
-/// `run::move_enemies`' contact check effectively treats as the building's extent).
+/// Shows the building's current/max HP next to the cursor while it hovers over the building (see
+/// [`is_over_building`] for the shape that counts).
 fn update_building_hp_tooltip(
     windows: Query<&Window, With<PrimaryWindow>>,
     camera: Query<(&Camera, &GlobalTransform)>,
@@ -383,9 +374,8 @@ fn update_building_hp_tooltip(
         return;
     };
 
-    let offset_from_center = (cursor_world - BUILDING_POSITION.truncate()).abs();
-    let half_size = BUILDING_SIZE / 2.0;
-    if offset_from_center.x > half_size.x || offset_from_center.y > half_size.y {
+    // The Main building stands on the world origin.
+    if !is_over_building(cursor_world) {
         *visibility = Visibility::Hidden;
         return;
     }
@@ -394,6 +384,25 @@ fn update_building_hp_tooltip(
     node.top = Val::Px(cursor.y + HP_TOOLTIP_CURSOR_OFFSET.y);
     text.0 = format!("{:.0}/{:.0} HP", health.current, BUILDING_MAX_HEALTH);
     *visibility = Visibility::Visible;
+}
+
+/// How tall the hover target reaches above the building's base, in metres: between the eaves
+/// (4.5 m) and the roof's apex (7 m) in `tools/art-rig/eot/assets/main_building.py`, where the
+/// roof narrows.
+const BUILDING_HOVER_HEIGHT_M: f32 = 5.5;
+
+/// Whether `offset`, in screen pixels from the building's centre (+y up), falls on the building
+/// as drawn: its square base is a diamond on screen, and the hover target is that diamond swept
+/// straight up by [`BUILDING_HOVER_HEIGHT_M`].
+fn is_over_building(offset: Vec2) -> bool {
+    // The diamond's half-height at this column: `run::BUILDING_FOOTPRINT_HALF_M` is half a side
+    // of the square base, so its corners sit √2 times that out along the screen's axes.
+    let half_height = PX_PER_M_DEEP
+        * (core::f32::consts::SQRT_2 * BUILDING_FOOTPRINT_HALF_M
+            - offset.x.abs() / PX_PER_M_ACROSS);
+    half_height >= 0.0
+        && offset.y >= -half_height
+        && offset.y <= BUILDING_HOVER_HEIGHT_M * PX_PER_M_UP + half_height
 }
 
 /// Clamps `point` to the rectangle `[margin, size.x - margin] x [margin, size.y - margin]`,
@@ -425,7 +434,13 @@ fn clamp_to_window_edge(center: Vec2, point: Vec2, size: Vec2) -> Vec2 {
 
 #[cfg(test)]
 mod tests {
-    use super::{clamp_to_window_edge, format_mm_ss, is_onscreen};
+    use core::f32::consts::SQRT_2;
+
+    use super::{
+        BUILDING_HOVER_HEIGHT_M, clamp_to_window_edge, format_mm_ss, is_onscreen, is_over_building,
+    };
+    use crate::iso::{PX_PER_M_UP, to_screen};
+    use crate::run::BUILDING_FOOTPRINT_HALF_M;
     use bevy::prelude::Vec2;
     use core::time::Duration;
 
@@ -469,5 +484,21 @@ mod tests {
         assert!(!is_onscreen(Vec2::new(810.0, 300.0), size));
         assert!(!is_onscreen(Vec2::new(400.0, -10.0), size));
         assert!(!is_onscreen(Vec2::new(400.0, 610.0), size));
+    }
+
+    #[test]
+    fn hovering_counts_over_the_drawn_building_and_nowhere_else() {
+        let corner = SQRT_2 * BUILDING_FOOTPRINT_HALF_M;
+        let front = to_screen(Vec2::new(0.0, corner));
+        let right = to_screen(Vec2::new(corner, 0.0));
+        let top = Vec2::new(0.0, BUILDING_HOVER_HEIGHT_M * PX_PER_M_UP - front.y);
+
+        assert!(is_over_building(Vec2::ZERO));
+        assert!(is_over_building(front + Vec2::Y));
+        assert!(!is_over_building(front - Vec2::Y));
+        assert!(is_over_building(right - Vec2::X));
+        assert!(!is_over_building(right + Vec2::X));
+        assert!(is_over_building(top - Vec2::Y));
+        assert!(!is_over_building(top + Vec2::Y));
     }
 }

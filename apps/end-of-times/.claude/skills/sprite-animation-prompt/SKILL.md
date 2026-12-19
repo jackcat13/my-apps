@@ -1,11 +1,17 @@
 ---
 name: sprite-animation-prompt
-description: Draft a Nano Banana Pro prompt for a walk/attack/idle pose-sequence sprite sheet for an already-approved End of Times character, anchored to that character's reference image for consistency. Use when the user wants an animated sprite sheet for apps/end-of-times to paste into the Gemini app.
+description: Draft a Nano Banana Pro prompt for a walk/attack/idle pose-sequence concept sheet of an already-approved End of Times character, anchored to its reference image. Use only when the user wants a generated pose reference to paste into the Gemini app; in-game animation is baked by the Blender art rig in apps/end-of-times/tools/art-rig.
 ---
 
 Output here is a prompt to paste into Nano Banana Pro in the Gemini app, by hand — see
-`apps/end-of-times/AGENTS.md`'s "Monster animation" section for that process. This skill never
-calls any image API itself.
+`apps/end-of-times/AGENTS.md`'s "Illustrations (Nano Banana Pro)" section for that process. This
+skill never calls any image API itself.
+
+**In-game animation does not come from this skill.** Units are rigged and animated in Blender by
+`apps/end-of-times/tools/art-rig/` (see `apps/end-of-times/docs/asset-pipeline.md`): 8 directions
+and every clip from one model, which image generation cannot hold steady. If the user wants an
+animation for the game, say so and point them there. Only continue for a pose reference to model
+a clip from.
 
 **The base character must already be approved and logged first** — animation frames only stay
 consistent with the character if they're generated as edits of its own reference image, not
@@ -48,8 +54,5 @@ Remind the user: same ongoing chat thread as the base sprite, and judge the resu
 frame-by-frame before accepting — per-frame pixel quality is usually fine on the first try,
 motion fluidity across frames is what needs re-rolling.
 
-Once approved, remind the user that `apps/end-of-times/src/world.rs`'s
-`ENEMY_WALK_FRAME_SIZE`/`ENEMY_WALK_FRAME_COLUMNS`/`ENEMY_WALK_FRAME_ROWS` constants need to
-match the actual grid of the accepted sheet (frame size and column/row count the sheet was
-generated at), then append an entry to `PROMPTS.md` in the same format as `sprite-prompt`,
-noting the pose count and grid layout alongside the prompt text.
+Once approved, append an entry to `PROMPTS.md` in the same format as `sprite-prompt`, noting the
+pose count alongside the prompt text. No game code reads a generated sheet.

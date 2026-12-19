@@ -2,6 +2,7 @@
 
 mod camera;
 mod hud;
+mod iso;
 mod menu;
 mod run;
 mod save;

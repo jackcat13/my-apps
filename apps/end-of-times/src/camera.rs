@@ -8,6 +8,7 @@
 use bevy::prelude::*;
 use bevy::window::{PrimaryWindow, Window};
 
+use crate::iso::{PX_PER_M_ACROSS, PX_PER_M_DEEP};
 use crate::run::{AppState, ENEMY_SPAWN_RADIUS};
 
 /// World units the camera moves per second, holding one direction at full speed (keyboard or
@@ -15,10 +16,14 @@ use crate::run::{AppState, ENEMY_SPAWN_RADIUS};
 const CAMERA_PAN_SPEED: f32 = 500.0;
 /// How close the cursor has to get to a window edge, in pixels, before edge-panning kicks in.
 const EDGE_PAN_MARGIN_PX: f32 = 24.0;
-/// How far from the building at the world origin the camera can pan, in every direction. Kept
-/// at `run::ENEMY_SPAWN_RADIUS` rather than `world::GROUND_SIZE`'s larger margin so the camera
-/// never scrolls far enough to show the ground texture's edge.
-const CAMERA_PAN_LIMIT: f32 = ENEMY_SPAWN_RADIUS;
+/// How far from the building at the world origin the camera can pan, in screen pixels each way:
+/// out to where the spawn ring's widest and deepest points are drawn, so any grunt can be
+/// scrolled to. `pub(crate)` so `world::ground_size` can lay the ground out past it, far enough
+/// that its edge never shows.
+pub(crate) const CAMERA_PAN_LIMIT: Vec2 = Vec2::new(
+    ENEMY_SPAWN_RADIUS * PX_PER_M_ACROSS,
+    ENEMY_SPAWN_RADIUS * PX_PER_M_DEEP,
+);
 
 /// Owns strategy-game-style camera panning during a run. See the module doc comment for why
 /// this is separate from `run::RunPlugin`.
@@ -54,10 +59,8 @@ fn pan_camera(
     }
 
     let step = direction.normalize() * CAMERA_PAN_SPEED * time.delta_secs();
-    let panned = (transform.translation.truncate() + step).clamp(
-        Vec2::splat(-CAMERA_PAN_LIMIT),
-        Vec2::splat(CAMERA_PAN_LIMIT),
-    );
+    let panned =
+        (transform.translation.truncate() + step).clamp(-CAMERA_PAN_LIMIT, CAMERA_PAN_LIMIT);
     transform.translation.x = panned.x;
     transform.translation.y = panned.y;
 }
