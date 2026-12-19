@@ -1,6 +1,6 @@
 # End of Times — Art pipeline
 
-Every piece of in-game art (units, buildings, ground) is **modelled, rigged, animated and
+Every piece of in-game art (units, buildings, props, ground) is **modelled, rigged, animated and
 rendered by code in Blender**, then drawn by Bevy as plain sprites. The code lives in
 [`tools/art-rig/`](../tools/art-rig/README.md); one command rebuilds every sprite sheet:
 
@@ -53,6 +53,10 @@ besides Blender itself.
 | `world/torch_flame.png` + `.atlas.ron` | 6 frames | Looping torch flame | one child per torch |
 | `world/main_building.ron` | — | Pivots of both building layers, torch positions | `world.rs::load_art` |
 | `units/grunt.png` + `.atlas.ron` | 28 × 8 frames | The grunt: idle, walk, attack, death, in 8 directions | `world.rs::dress_grunts` |
+| `units/villager.png` + `.atlas.ron` | 28 × 8 frames | The villager: idle, walk, work (pick swing), carry (sack), in 8 directions | `world.rs::dress_villagers` |
+| `world/trees.png` + `.atlas.ron` | 4 stills | Two oaks, a pine and a dead snag | `world.rs::dress_resource_nodes` |
+| `world/ores.png` + `.atlas.ron` | 5 stills | One rock heap per ore: stone, coal, copper, iron, gold (clip = `ResourceKind` name, lower case) | `world.rs::dress_resource_nodes` |
+| `world/farm.png` + `.atlas.ron` | 2 stills | A farm's staked-out `site`, then its planted `field` | `world.rs::dress_farms` |
 
 Sizes marked ~ are cropped to the content at bake time; the manifest records the real size and
 pivot, so nothing in the game hard-codes them.
@@ -232,7 +236,25 @@ It bakes three outputs, all centred on the footprint's centre:
 
 Lighting is baked: the warm pools are part of the ground layer, not dynamic lights.
 
-### 4.3 Ground (`eot/assets/ground.py`)
+### 4.3 Villager (`eot/assets/villager.py`)
+
+A hooded worker about 1.7 m tall in a purple mantle over an earth-toned tunic, built on a plain
+humanoid rig (hips, two spine bones, neck, head, legs, arms). A pick is rigid to the right hand,
+and a sack on the chest is shown only in `carry` (the pick is hidden there), both switched by the
+clip's `effects`.
+
+- `walk` and `carry` share one 0.8 s stride cycle at 1.5 m/s, 8 frames at 10 fps.
+- `work` is a one-handed overhead pick strike, 6 frames at 9 fps, played for every kind of
+  gathering and building.
+
+### 4.4 Props: trees, ores, farm (`eot/props.py`)
+
+Things that never move or turn share one baker, `props.bake`: each variant is a one-frame,
+one-direction clip of a one-bone rig, and the clip's `effects` shows only that variant's objects.
+`trees.py`, `ores.py` and `farm.py` only model the variants. The farm is a 3×3 m square
+(`HALF = 1.5`) laid along the model axes, the same square a 3×3 nav-cell footprint covers.
+
+### 4.5 Ground (`eot/assets/ground.py`)
 
 A 1024×512 px tile, i.e. 32 m across: packed earth, scattered flat stones, moss and grit, lit by
 the moon only (the building's light pools live in its own ground layer).
@@ -260,6 +282,9 @@ the CPU (about 200 here), once at spawn.
 | attack clip 6 frames at 12 fps | `run::ENEMY_STRIKE_TIME = 500 ms` | The blow lands at the end of the swing. |
 | death clip 8 frames at 10 fps | `run::FALLEN_LIFETIME`, `world::FALLEN_FADE` | The body has fallen before it fades out. |
 | `main_building.FOOTPRINT_HALF = 2.15` | `run::BUILDING_FOOTPRINT_HALF_M` | Grunts strike at the plinth, not in mid-air or inside the wall. |
+| `villager.SPEED = 1.5`, `CYCLE = 0.8`, walk clip 8 frames at 10 fps | `economy::VILLAGER_WALK_SPEED_M = 1.5` | Feet do not slide on the ground. |
+| `farm.HALF = 1.5` | `economy::FARM_CELLS = 3`, `control::FARM_SILHOUETTE` | The field covers the cells it blocks, and clicks land on the plot drawn. |
+| trees and ores fit in one 1 m cell at their base | `economy::deposit` (`Footprint::cell`) | Villagers stop beside the trunk or heap, not inside it. |
 | ground tile 1024×512 | `world::GROUND_TILE_PX` | Tiling and the building ground layer stay aligned. |
 
 ### 5.2 What the game does with the art
@@ -267,11 +292,15 @@ the CPU (about 200 here), once at spawn.
 - `world.rs::load_art` (Startup) parses the manifests, which are embedded with `include_str!`, and
   builds one `TextureAtlasLayout` per sheet. A malformed manifest or a missing clip is an error,
   not a panic.
-- `dress_building` and `dress_grunts` add sprites to entities that `run.rs` spawns. Gameplay
+- `dress_building`, `dress_grunts`, `dress_villagers`, `dress_resource_nodes` and `dress_farms`
+  add sprites to entities that `run.rs` and `economy.rs` spawn. Gameplay
   entities carry no art; tests run gameplay without any image.
 - `pick_grunt_clips` chooses the clip from gameplay state: `Fallen` → death, `Striking` → attack,
   otherwise walk. `face_grunts` picks the row. `advance_clips` steps every `ClipPlayer`: looping
   clips wrap, one-shot clips hold their last frame.
+- `pick_villager_clips` plays `Villager::activity` (idle, walk, work, carry) in the row its
+  `Facing` points to. `show_farm_progress` swaps a farm's site for its field once built.
+- A tree's variant comes from its cell (`tree_pick`), so a forest looks the same every time.
 - `fade_fallen` fades a dead grunt over its last 1.5 s.
 
 ---
@@ -293,6 +322,8 @@ Run by `just check apps/end-of-times` (tests in `src/world.rs`):
 - every manifest parses and holds the clips the game plays;
 - each PNG's real size matches its manifest;
 - the attack clip lasts exactly `ENEMY_STRIKE_TIME`, and death + fade fit in `FALLEN_LIFETIME`;
+- the villager's walk clip lasts the 0.8 s cycle its 1.5 m/s walk speed was baked for;
+- every ore kind has a heap and every tree variant a frame;
 - the ground covers the camera's pan range in a whole, even number of tiles;
 - pivots become the right `Anchor`s, and directions map to the right rows;
 - `src/iso.rs` projects ground points where the bake does.
@@ -334,7 +365,8 @@ if needed, then bake `all`.
 3. Bake.
 4. Load its manifest in `world.rs` and dress it on `Added<YourMarker>`.
 
-**Add a building or prop:** follow `main_building.py`. If it lights or shades the ground, bake a
+**Add a still prop:** write a module that models its variants and hands them to `props.bake`
+(see `trees.py`). **Add a building:** follow `main_building.py`. If it lights or shades the ground, bake a
 ground layer the same way so it lines up with the tile. Add its footprint to `run.rs` as a
 constant that must match the rig.
 

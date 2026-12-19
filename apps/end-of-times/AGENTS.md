@@ -36,13 +36,26 @@ Isometric pixel-art base-building survival game with run-based incremental meta-
     metres on the ground, and `place_on_screen` derives each `Transform` from them (y-sorted by
     depth).
   - `world.rs`: loads the baked sheets and manifests, dresses entities with sprites
-    (`Added<MainBuilding>`, `Added<Enemy>`, and the menu's `Added<Lurker>` and `Added<TorchIcon>`),
+    (`Added<MainBuilding>`, `Added<Enemy>`, `Added<Villager>`, `Added<ResourceNode>`,
+    `Added<Farm>`, and the menu's `Added<Lurker>` and `Added<TorchIcon>`),
     and picks, faces and advances their clips, on sprites and UI images alike. It also draws the
     tiled ground, once at startup: the menu and every run stand on it. It runs in every state, so
     a new marker only needs spawning to be drawn.
   - `menu.rs`: the main menu is a live scene, not a picture. It spawns the run's own Main building
     (`run::main_building`) and idling grunts, frames them at a whole-number zoom, and lays the
     column out on a 2 px grid, using `UiScale` to match the scene's pixels.
+  - `map.rs`: the run's map, generated from a seed (logged at run start) with hand-written Perlin
+    noise and `SplitMix64`: forests, ore veins of stone, coal, copper, iron and gold, a clearing
+    round the Main building with wood and stone guaranteed near it. 384×384 one-metre cells.
+  - `nav.rs`: the grid everything solid blocks (`Footprint`s on cells laid along the models' X/Y
+    axes), A* for villagers (`find_path`), and the flow field grunts follow to the building.
+    Grunts ignore villagers.
+  - `economy.rs`: the stock, villagers and what they do (gather, carry 10 back to the Main
+    building, build and farm), farms, and training villagers at the Main building. Plays out
+    `Order`, `TrainVillager` and `PlaceFarm` messages, so its tests need no mouse.
+  - `control.rs`: the mouse (AoE2-style select, box-select, right-click orders, farm placement),
+    the stock bar and the command panel. It turns clicks into `economy.rs` messages.
+  - `palette.rs`: the UI's exact palette colours, shared by the menu and the run's panels.
   - `hud.rs` (run clock, nearest-enemy marker, FPS counter, Main building health tooltip),
     `camera.rs` (panning, clamped to the spawn ring, and the reset to 1:1 over the building
     when a run starts), and `save.rs`.
@@ -67,23 +80,24 @@ just check apps/end-of-times  # from the repo root: the full gate, what CI runs
 
 ## Art pipeline (in-game sprites)
 
-Every sprite drawn in the game world (the ground, the Main building, the grunt) is **modelled,
+Every sprite drawn in the game world (the ground, the Main building, the grunt, the villager,
+trees, ore heaps and farms) is **modelled,
 rigged, animated and rendered by Python in Blender**: `tools/art-rig/`. Read
 `docs/asset-pipeline.md` (conventions, why, checks, recipes) before touching art or the code that
 draws it, and `tools/art-rig/README.md` for the commands.
 
 - **Bake** from the repo root:
   `blender -b --factory-startup -P apps/end-of-times/tools/art-rig/bake.py -- all` (or one asset:
-  `ground`, `main_building`, `grunt`). Outputs are committed under `assets/images/world/` and
+  `ground`, `main_building`, `grunt`, `villager`, `trees`, `ores`, `farm`). Outputs are committed under `assets/images/world/` and
   `assets/images/units/`. A bake runs Blender in background mode (no window); it is how art is
   made, and is separate from running the game, which "Verification" below rules out.
 - **Change art in the Python, never in the PNGs or manifests**: the next bake overwrites them.
   After a bake, look at `tools/art-rig/.cache/preview/<asset>.png`, then run the gate.
 - **Some numbers live on both sides** (table in `docs/asset-pipeline.md` §5): the projection
-  (`src/iso.rs`), the grunt's walk speed and strike/death timings (`src/run.rs`), the Main
-  building's footprint, and the ground tile size. `world.rs` tests catch drift in clip timings and
-  image sizes. Nothing checks the walk speed or the footprint against the Python, so change those
-  on both sides together.
+  (`src/iso.rs`), the grunt's and villager's walk speeds and the grunt's strike/death timings, the
+  Main building's footprint, the farm's 3 m square, and the ground tile size. `world.rs` tests
+  catch drift in clip timings and image sizes. Nothing checks the footprints or the grunt's walk
+  speed against the Python, so change those on both sides together.
 - **Monsters follow `docs/design.md`**: near-black bodies picked out by a rim, with essence eyes as
   the only bright pixels. The earlier painterly grunt was an exception to that; it is gone.
 - `assets/images/generated/dark_essence_node.png` and `palisade_wall_segment.png` are older concept

@@ -1,0 +1,1249 @@
+//! Gathering and spending: villagers, what they gather, and the stock it goes into.
+//!
+//! A run starts with three villagers beside the Main building and a map strewn with trees and ore
+//! nodes (`map.rs`). A villager sent to a tree or an ore node walks up to it, gathers until it
+//! carries [`CARRY_CAPACITY`], walks the load back to the Main building and drops it into the
+//! [`Stock`], then goes back for more. A tree or node that runs out disappears, and its villager
+//! moves on to the nearest one of the same kind. Farms are built by villagers for wood and give
+//! food for ever, one farmer at a time. The Main building trains more villagers for food.
+//!
+//! Orders come in as messages ([`Order`], [`TrainVillager`], [`PlaceFarm`]), so the mouse
+//! controls (`control.rs`) and the tests drive villagers the same way.
+
+use core::time::Duration;
+use std::collections::{HashMap, VecDeque};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use bevy::prelude::*;
+
+use crate::iso::{GroundPosition, square_distance};
+use crate::map::{self, Deposit, SplitMix64};
+use crate::nav::{self, Footprint, Goal, NavGrid, building_footprint, cell_centre, cell_of};
+use crate::run::{AppState, BUILDING_FOOTPRINT_HALF_M, Simulation};
+
+/// Everything a run can stock up on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum ResourceKind {
+    Food,
+    Wood,
+    Stone,
+    Coal,
+    Copper,
+    Iron,
+    Gold,
+}
+
+impl ResourceKind {
+    pub(crate) const ALL: [Self; 7] = [
+        Self::Food,
+        Self::Wood,
+        Self::Stone,
+        Self::Coal,
+        Self::Copper,
+        Self::Iron,
+        Self::Gold,
+    ];
+
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::Food => "Food",
+            Self::Wood => "Wood",
+            Self::Stone => "Stone",
+            Self::Coal => "Coal",
+            Self::Copper => "Copper",
+            Self::Iron => "Iron",
+            Self::Gold => "Gold",
+        }
+    }
+
+    const fn slot(self) -> usize {
+        match self {
+            Self::Food => 0,
+            Self::Wood => 1,
+            Self::Stone => 2,
+            Self::Coal => 3,
+            Self::Copper => 4,
+            Self::Iron => 5,
+            Self::Gold => 6,
+        }
+    }
+
+    /// How much one tree or ore node holds. Farms never run out.
+    const fn per_node(self) -> u32 {
+        match self {
+            Self::Food => 0,
+            Self::Wood => 60,
+            Self::Stone | Self::Coal => 150,
+            Self::Copper | Self::Iron => 120,
+            Self::Gold => 100,
+        }
+    }
+
+    /// Units a villager gathers per second.
+    const fn gather_rate(self) -> f32 {
+        match self {
+            Self::Food | Self::Coal => 0.5,
+            Self::Wood => 0.6,
+            Self::Stone | Self::Copper => 0.45,
+            Self::Iron => 0.4,
+            Self::Gold => 0.35,
+        }
+    }
+}
+
+/// A price: what is taken from the [`Stock`].
+pub(crate) type Cost = [(ResourceKind, u32)];
+
+pub(crate) const VILLAGER_COST: [(ResourceKind, u32); 1] = [(ResourceKind::Food, 50)];
+pub(crate) const FARM_COST: [(ResourceKind, u32); 1] = [(ResourceKind::Wood, 60)];
+/// How much a villager carries back to the Main building at a time.
+pub(crate) const CARRY_CAPACITY: u32 = 10;
+pub(crate) const TRAIN_TIME: Duration = Duration::from_secs(20);
+/// Most villagers waiting to be trained at once.
+pub(crate) const MAX_TRAINING_QUEUE: u32 = 5;
+/// How long one villager takes to build a farm, in seconds.
+const FARM_BUILD_SECS: f32 = 15.0;
+/// A farm is this many cells each way.
+pub(crate) const FARM_CELLS: i32 = 3;
+/// No farm cell's centre may lie closer to the building's centre than this
+/// ([`square_distance`], metres), keeping a ring of open ground round the walls where grunts
+/// walk straight in (`run.rs`).
+const FARM_KEEPOUT_M: f32 = BUILDING_FOOTPRINT_HALF_M + 3.0;
+/// Metres per second. The villager's walk clip plants each foot for half its 0.8 s cycle while
+/// the body travels 0.6 m (`STRIDE` and `CYCLE` in `tools/art-rig/eot/assets/villager.py`), so at
+/// this pace its feet don't slide.
+pub(crate) const VILLAGER_WALK_SPEED_M: f32 = 2.0 * 0.6 / 0.8;
+const STARTING_VILLAGERS: usize = 3;
+/// Where new villagers step out: in front of the building's door, toward the camera.
+const MUSTER_POINT: Vec2 = Vec2::new(0.0, 4.5);
+/// How far from a spent tree or node a villager looks for another of the same kind, in metres.
+const RETARGET_REACH_M: f32 = 12.0;
+
+/// What a run has gathered and not yet spent.
+#[derive(Resource, Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Stock([u32; 7]);
+
+impl Default for Stock {
+    /// What every run starts with.
+    fn default() -> Self {
+        let mut stock = Self([0; 7]);
+        stock.add(ResourceKind::Food, 200);
+        stock.add(ResourceKind::Wood, 150);
+        stock
+    }
+}
+
+impl Stock {
+    pub(crate) const fn get(&self, kind: ResourceKind) -> u32 {
+        self.0[kind.slot()]
+    }
+
+    fn add(&mut self, kind: ResourceKind, amount: u32) {
+        let slot = &mut self.0[kind.slot()];
+        *slot = slot.saturating_add(amount);
+    }
+
+    pub(crate) fn can_afford(&self, cost: &Cost) -> bool {
+        cost.iter().all(|&(kind, amount)| self.get(kind) >= amount)
+    }
+
+    /// Takes `cost` out, or nothing if there isn't enough of all of it.
+    fn spend(&mut self, cost: &Cost) -> bool {
+        if !self.can_afford(cost) {
+            return false;
+        }
+        for &(kind, amount) in cost {
+            self.0[kind.slot()] -= amount;
+        }
+        true
+    }
+}
+
+/// How this run's map is laid out. Tests pick [`Terrain::Bare`] or a seed; a real run gets a new
+/// random seed each time.
+#[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Terrain {
+    #[default]
+    Random,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "tests pin a map down with a seed")
+    )]
+    Seeded(u64),
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "tests that need no map use bare ground")
+    )]
+    Bare,
+}
+
+/// A tree or an ore node: something a villager gathers until it runs out.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ResourceNode {
+    pub(crate) kind: ResourceKind,
+    pub(crate) remaining: u32,
+}
+
+/// A farm: a construction site until villagers have built it, then a field giving food for ever.
+#[derive(Component, Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) struct Farm {
+    /// From 0 when laid out to 1 when built.
+    pub(crate) progress: f32,
+}
+
+impl Farm {
+    pub(crate) fn is_built(self) -> bool {
+        self.progress >= 1.0
+    }
+}
+
+/// What a villager carries back to the Main building.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Load {
+    pub(crate) kind: ResourceKind,
+    pub(crate) amount: u32,
+}
+
+/// Which way a gathering villager is going.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Leg {
+    /// Walking out to what it gathers.
+    Out,
+    /// Gathering, standing beside it.
+    Work,
+    /// Carrying a load back to the Main building.
+    Back,
+}
+
+/// What a villager was told to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Task {
+    Idle,
+    /// Walking somewhere, then idling there.
+    Walk,
+    /// Gathering from a tree, an ore node or a built farm, back and forth for ever.
+    Gather {
+        target: Entity,
+        kind: ResourceKind,
+        leg: Leg,
+    },
+    /// Building a farm; it farms it once it is built.
+    Build {
+        site: Entity,
+    },
+}
+
+/// A worker: walks, gathers, carries and builds, as it is told.
+#[derive(Component, Debug, Clone, PartialEq)]
+#[require(Route, Facing)]
+pub(crate) struct Villager {
+    pub(crate) task: Task,
+    pub(crate) carrying: Option<Load>,
+    /// Gathered or built this frame, for the art to swing its tool.
+    pub(crate) working: bool,
+    /// Gathering done but not yet a whole unit.
+    progress: f32,
+}
+
+impl Default for Villager {
+    fn default() -> Self {
+        Self {
+            task: Task::Idle,
+            carrying: None,
+            working: false,
+            progress: 0.0,
+        }
+    }
+}
+
+/// What a villager looks to be doing, for the art.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Activity {
+    Idle,
+    Walk,
+    Work,
+    Carry,
+}
+
+impl Villager {
+    pub(crate) fn activity(&self, route: &Route) -> Activity {
+        if !route.0.is_empty() {
+            if self.carrying.is_some_and(|load| load.amount > 0) {
+                Activity::Carry
+            } else {
+                Activity::Walk
+            }
+        } else if self.working {
+            Activity::Work
+        } else {
+            Activity::Idle
+        }
+    }
+
+    /// Sets about `task`. A load of something else is dropped, as it can't be carried along.
+    fn take_up(&mut self, task: Task) {
+        if let Task::Gather { kind, .. } = task
+            && self.carrying.is_some_and(|load| load.kind != kind)
+        {
+            self.carrying = None;
+        }
+        if matches!(task, Task::Build { .. }) {
+            self.carrying = None;
+        }
+        self.task = task;
+        self.progress = 0.0;
+    }
+}
+
+/// The ground points a villager still has to walk through, in order.
+#[derive(Component, Debug, Clone, Default, PartialEq)]
+pub(crate) struct Route(pub(crate) VecDeque<Vec2>);
+
+/// Which way a unit faces, as a ground direction (`u`, `v`).
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Facing(pub(crate) Vec2);
+
+impl Default for Facing {
+    /// Toward the camera.
+    fn default() -> Self {
+        Self(Vec2::Y)
+    }
+}
+
+/// Where a group of villagers is sent.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Target {
+    /// Walk there (spread out round it) and wait.
+    Ground(Vec2),
+    /// Gather from a tree, ore node or farm, or build a farm that isn't finished.
+    Thing(Entity),
+}
+
+/// Sends some villagers somewhere.
+#[derive(Message, Debug, Clone, PartialEq)]
+pub(crate) struct Order {
+    pub(crate) villagers: Vec<Entity>,
+    pub(crate) target: Target,
+}
+
+/// Queues a villager at the Main building, if the stock can pay for it.
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct TrainVillager;
+
+/// Lays out a farm with its corner cell at `min`, if it fits and the stock can pay for it, and
+/// sends `builders` to build it.
+#[derive(Message, Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PlaceFarm {
+    pub(crate) min: IVec2,
+    pub(crate) builders: Vec<Entity>,
+}
+
+/// Villagers paid for and waiting to be trained at the Main building, the first one in progress.
+#[derive(Resource, Debug)]
+pub(crate) struct Training {
+    pub(crate) queued: u32,
+    timer: Timer,
+}
+
+impl Default for Training {
+    fn default() -> Self {
+        Self {
+            queued: 0,
+            timer: Timer::new(TRAIN_TIME, TimerMode::Once),
+        }
+    }
+}
+
+impl Training {
+    /// How far the villager in training is, from 0 to 1.
+    pub(crate) fn progress(&self) -> f32 {
+        self.timer.fraction()
+    }
+}
+
+/// Owns gathering, farms, training and the stock. Added by `run::RunPlugin`.
+#[derive(Debug, Default)]
+pub(crate) struct EconomyPlugin;
+
+impl Plugin for EconomyPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_message::<Order>()
+            .add_message::<TrainVillager>()
+            .add_message::<PlaceFarm>()
+            .init_resource::<Stock>()
+            .init_resource::<Training>()
+            .init_resource::<Terrain>()
+            .add_systems(
+                OnEnter(AppState::InRun),
+                (reset_economy, lay_out_map, spawn_starting_villagers).chain(),
+            )
+            .add_systems(
+                Update,
+                (
+                    queue_training,
+                    train_villagers,
+                    place_farms,
+                    give_orders,
+                    walk_villagers,
+                    work_villagers,
+                )
+                    .chain()
+                    .in_set(Simulation)
+                    .run_if(in_state(AppState::InRun)),
+            );
+    }
+}
+
+fn reset_economy(mut stock: ResMut<Stock>, mut training: ResMut<Training>) {
+    *stock = Stock::default();
+    *training = Training::default();
+}
+
+/// A tree or ore node standing on its cell.
+pub(crate) fn deposit(deposit: Deposit) -> impl Bundle {
+    (
+        ResourceNode {
+            kind: deposit.kind,
+            remaining: deposit.kind.per_node(),
+        },
+        Footprint::cell(deposit.cell),
+        GroundPosition(cell_centre(deposit.cell)),
+        DespawnOnExit(AppState::InRun),
+    )
+}
+
+/// A villager standing at `ground`, idle.
+pub(crate) fn villager(ground: Vec2) -> impl Bundle {
+    (
+        Villager::default(),
+        GroundPosition(ground),
+        DespawnOnExit(AppState::InRun),
+    )
+}
+
+/// A seed no two runs share in practice: the clock, well mixed.
+fn fresh_seed() -> u64 {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| {
+            since.as_secs().rotate_left(32) ^ u64::from(since.subsec_nanos())
+        });
+    SplitMix64::new(now).next_u64()
+}
+
+/// Clears the map down to the Main building, then scatters this run's trees and ore over it.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Res<T> is a Bevy SystemParam; systems take it by value, not by reference"
+)]
+fn lay_out_map(mut commands: Commands, terrain: Res<Terrain>, mut grid: ResMut<NavGrid>) {
+    *grid = NavGrid::default();
+    grid.block(building_footprint());
+    let deposits = match *terrain {
+        Terrain::Random => {
+            let seed = fresh_seed();
+            tracing::info!(seed, "laying out the map");
+            map::generate(seed)
+        }
+        Terrain::Seeded(seed) => map::generate(seed),
+        Terrain::Bare => Vec::new(),
+    };
+    for found in deposits {
+        grid.block(Footprint::cell(found.cell));
+        commands.spawn(deposit(found));
+    }
+}
+
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Res<T> is a Bevy SystemParam; systems take it by value, not by reference"
+)]
+fn spawn_starting_villagers(mut commands: Commands, grid: Res<NavGrid>) {
+    for cell in grid.free_cells_around(cell_of(MUSTER_POINT), STARTING_VILLAGERS) {
+        commands.spawn(villager(cell_centre(cell)));
+    }
+}
+
+fn queue_training(
+    mut requests: MessageReader<TrainVillager>,
+    mut stock: ResMut<Stock>,
+    mut training: ResMut<Training>,
+) {
+    for TrainVillager in requests.read() {
+        if training.queued < MAX_TRAINING_QUEUE && stock.spend(&VILLAGER_COST) {
+            training.queued += 1;
+        }
+    }
+}
+
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Res<T> is a Bevy SystemParam; systems take it by value, not by reference"
+)]
+fn train_villagers(
+    mut commands: Commands,
+    time: Res<Time>,
+    grid: Res<NavGrid>,
+    mut training: ResMut<Training>,
+) {
+    if training.queued == 0 {
+        return;
+    }
+    training.timer.tick(time.delta());
+    if !training.timer.is_finished() {
+        return;
+    }
+    training.queued -= 1;
+    training.timer.reset();
+    let cell = grid
+        .nearest_free(cell_of(MUSTER_POINT), 8)
+        .unwrap_or_else(|| cell_of(MUSTER_POINT));
+    commands.spawn(villager(cell_centre(cell)));
+}
+
+/// Whether a farm can be laid out on `footprint`: on free ground, clear of the building's walls.
+pub(crate) fn farm_fits(grid: &NavGrid, footprint: Footprint) -> bool {
+    grid.fits(footprint)
+        && footprint
+            .cells()
+            .all(|cell| square_distance(cell_centre(cell)) >= FARM_KEEPOUT_M)
+}
+
+/// Sets `route` to walk from `from` to `goal`. False if there is no way there.
+fn walk_to(grid: &NavGrid, from: Vec2, goal: Goal, route: &mut Route) -> bool {
+    match nav::find_path(grid, from, goal) {
+        Some(path) => {
+            route.0 = path.into();
+            true
+        }
+        None => false,
+    }
+}
+
+fn place_farms(
+    mut commands: Commands,
+    mut requests: MessageReader<PlaceFarm>,
+    mut stock: ResMut<Stock>,
+    mut grid: ResMut<NavGrid>,
+    mut villagers: Query<(&mut Villager, &mut Route, &GroundPosition)>,
+) {
+    for request in requests.read() {
+        let footprint = Footprint::square(request.min, FARM_CELLS);
+        if !farm_fits(&grid, footprint) || !stock.spend(&FARM_COST) {
+            continue;
+        }
+        grid.block(footprint);
+        let site = commands
+            .spawn((
+                Farm::default(),
+                footprint,
+                GroundPosition(footprint.centre()),
+                DespawnOnExit(AppState::InRun),
+            ))
+            .id();
+        for &builder in &request.builders {
+            if let Ok((mut villager, mut route, position)) = villagers.get_mut(builder) {
+                villager.take_up(Task::Build { site });
+                if !walk_to(&grid, position.0, Goal::Beside(footprint), &mut route) {
+                    villager.take_up(Task::Idle);
+                }
+            }
+        }
+    }
+}
+
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Res<T> is a Bevy SystemParam; systems take it by value, not by reference"
+)]
+fn give_orders(
+    mut orders: MessageReader<Order>,
+    grid: Res<NavGrid>,
+    mut villagers: Query<(&mut Villager, &mut Route, &GroundPosition)>,
+    nodes: Query<(&ResourceNode, &Footprint)>,
+    farms: Query<(&Farm, &Footprint)>,
+) {
+    for order in orders.read() {
+        match order.target {
+            Target::Ground(point) => {
+                let cells = grid.free_cells_around(cell_of(point), order.villagers.len());
+                for (&entity, cell) in order.villagers.iter().zip(cells) {
+                    if let Ok((mut villager, mut route, position)) = villagers.get_mut(entity) {
+                        villager.take_up(Task::Walk);
+                        if !walk_to(&grid, position.0, Goal::Cell(cell), &mut route) {
+                            villager.take_up(Task::Idle);
+                        }
+                    }
+                }
+            }
+            Target::Thing(thing) => {
+                let (task, footprint) = if let Ok((node, &footprint)) = nodes.get(thing) {
+                    let task = Task::Gather {
+                        target: thing,
+                        kind: node.kind,
+                        leg: Leg::Out,
+                    };
+                    (task, footprint)
+                } else if let Ok((farm, &footprint)) = farms.get(thing) {
+                    let task = if farm.is_built() {
+                        Task::Gather {
+                            target: thing,
+                            kind: ResourceKind::Food,
+                            leg: Leg::Out,
+                        }
+                    } else {
+                        Task::Build { site: thing }
+                    };
+                    (task, footprint)
+                } else {
+                    continue;
+                };
+                for &entity in &order.villagers {
+                    if let Ok((mut villager, mut route, position)) = villagers.get_mut(entity) {
+                        villager.take_up(task);
+                        if !walk_to(&grid, position.0, Goal::Beside(footprint), &mut route) {
+                            villager.take_up(Task::Idle);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Moves every villager along its route at its walking pace, turning it the way it walks.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Res<T> is a Bevy SystemParam; systems take it by value, not by reference"
+)]
+fn walk_villagers(
+    time: Res<Time>,
+    mut villagers: Query<(&mut Route, &mut GroundPosition, &mut Facing), With<Villager>>,
+) {
+    for (mut route, mut position, mut facing) in &mut villagers {
+        let mut step = VILLAGER_WALK_SPEED_M * time.delta_secs();
+        while step > 0.0
+            && let Some(&next) = route.0.front()
+        {
+            let ahead = next - position.0;
+            let distance = ahead.length();
+            if distance > 1e-4 {
+                facing.0 = ahead / distance;
+            }
+            if distance <= step {
+                position.0 = next;
+                route.0.pop_front();
+                step -= distance;
+            } else {
+                position.0 += ahead / distance * step;
+                step = 0.0;
+            }
+        }
+    }
+}
+
+/// What a villager is gathering from, while it still holds something.
+#[derive(Debug, Clone, Copy)]
+struct Source {
+    footprint: Footprint,
+    is_farm: bool,
+}
+
+/// The tree or node of `kind` nearest `from`, within [`RETARGET_REACH_M`].
+fn nearest_node(
+    nodes: &Query<NodeData>,
+    kind: ResourceKind,
+    from: Vec2,
+) -> Option<(Entity, Footprint)> {
+    nodes
+        .iter()
+        .filter(|(_, node, _)| node.kind == kind && node.remaining > 0)
+        .map(|(entity, _, &footprint)| (entity, footprint, footprint.centre().distance(from)))
+        .filter(|&(_, _, distance)| distance <= RETARGET_REACH_M)
+        .min_by(|a, b| a.2.total_cmp(&b.2))
+        .map(|(entity, footprint, _)| (entity, footprint))
+}
+
+/// Everything a villager's work touches besides the villager itself.
+type NodeData = (Entity, &'static mut ResourceNode, &'static Footprint);
+type FarmData = (&'static mut Farm, &'static Footprint);
+
+struct Workplace<'a, 'nw, 'ns, 'fw, 'fs> {
+    delta: f32,
+    grid: &'a mut NavGrid,
+    stock: &'a mut Stock,
+    /// Trees and nodes spent this frame, despawned once every villager has worked.
+    spent: Vec<Entity>,
+    nodes: &'a mut Query<'nw, 'ns, NodeData>,
+    farms: &'a mut Query<'fw, 'fs, FarmData>,
+    /// Who is farming each farm: one farmer per farm.
+    farmers: HashMap<Entity, Entity>,
+}
+
+/// One villager's worth of [`work_villagers`]: the villager and where it is.
+struct Worker<'a> {
+    entity: Entity,
+    villager: &'a mut Villager,
+    route: &'a mut Route,
+    facing: &'a mut Facing,
+    at: Vec2,
+}
+
+impl Workplace<'_, '_, '_, '_, '_> {
+    fn source(&self, target: Entity) -> Option<Source> {
+        if let Ok((_, node, &footprint)) = self.nodes.get(target) {
+            return (node.remaining > 0).then_some(Source {
+                footprint,
+                is_farm: false,
+            });
+        }
+        let (farm, &footprint) = self.farms.get(target).ok()?;
+        farm.is_built().then_some(Source {
+            footprint,
+            is_farm: true,
+        })
+    }
+
+    fn walk(&self, worker: &mut Worker, goal: Goal) -> bool {
+        walk_to(self.grid, worker.at, goal, worker.route)
+    }
+
+    fn idle(worker: &mut Worker) {
+        worker.villager.take_up(Task::Idle);
+        worker.route.0.clear();
+    }
+
+    fn face(worker: &mut Worker, footprint: Footprint) {
+        worker.facing.0 = (footprint.centre() - worker.at).normalize_or(worker.facing.0);
+    }
+
+    fn build(&mut self, worker: &mut Worker, site: Entity) {
+        let Ok((farm, &footprint)) = self.farms.get(site) else {
+            Self::idle(worker);
+            return;
+        };
+        if farm.is_built() {
+            worker.villager.take_up(gather_food(site, Leg::Out));
+            return;
+        }
+        if !worker.route.0.is_empty() {
+            return;
+        }
+        if !footprint.touches(cell_of(worker.at)) {
+            if !self.walk(worker, Goal::Beside(footprint)) {
+                Self::idle(worker);
+            }
+            return;
+        }
+        Self::face(worker, footprint);
+        worker.villager.working = true;
+        if let Ok((mut farm, _)) = self.farms.get_mut(site) {
+            farm.progress = (farm.progress + self.delta / FARM_BUILD_SECS).min(1.0);
+            if farm.is_built() {
+                worker.villager.take_up(gather_food(site, Leg::Out));
+            }
+        }
+    }
+
+    fn gather(&mut self, worker: &mut Worker, target: Entity, kind: ResourceKind, leg: Leg) {
+        let source = self.source(target).or_else(|| {
+            // Spent: move on to the nearest of the same kind, if there is one close by.
+            let (next, footprint) = nearest_node(self.nodes, kind, worker.at)?;
+            let leg = if leg == Leg::Back {
+                Leg::Back
+            } else {
+                Leg::Out
+            };
+            worker.villager.task = Task::Gather {
+                target: next,
+                kind,
+                leg,
+            };
+            worker.route.0.clear();
+            Some(Source {
+                footprint,
+                is_farm: false,
+            })
+        });
+        let Task::Gather { target, leg, .. } = worker.villager.task else {
+            return;
+        };
+        match (leg, source) {
+            (_, None) if worker.villager.carrying.is_none() => Self::idle(worker),
+            (Leg::Back, _) | (_, None) => self.carry_back(worker, target, kind, source),
+            (Leg::Out, Some(source)) => {
+                if !worker.route.0.is_empty() {
+                    return;
+                }
+                if source.footprint.touches(cell_of(worker.at)) {
+                    set_leg(worker.villager, Leg::Work);
+                } else if !self.walk(worker, Goal::Beside(source.footprint)) {
+                    Self::idle(worker);
+                }
+            }
+            (Leg::Work, Some(source)) => self.work_at(worker, target, kind, source),
+        }
+    }
+
+    fn work_at(&mut self, worker: &mut Worker, target: Entity, kind: ResourceKind, source: Source) {
+        if !source.footprint.touches(cell_of(worker.at)) {
+            set_leg(worker.villager, Leg::Out);
+            return;
+        }
+        if source.is_farm {
+            let farmer = *self.farmers.entry(target).or_insert(worker.entity);
+            if farmer != worker.entity {
+                Self::idle(worker);
+                return;
+            }
+        }
+        let carried = worker.villager.carrying.map_or(0, |load| load.amount);
+        if carried >= CARRY_CAPACITY {
+            set_leg(worker.villager, Leg::Back);
+            return;
+        }
+        Self::face(worker, source.footprint);
+        worker.villager.working = true;
+        worker.villager.progress += kind.gather_rate() * self.delta;
+        let mut gathered = 0;
+        while worker.villager.progress >= 1.0 && carried + gathered < CARRY_CAPACITY {
+            worker.villager.progress -= 1.0;
+            if !source.is_farm && !self.take_one(target) {
+                break;
+            }
+            gathered += 1;
+        }
+        if gathered > 0 {
+            worker.villager.carrying = Some(Load {
+                kind,
+                amount: carried + gathered,
+            });
+        }
+        if carried + gathered >= CARRY_CAPACITY {
+            set_leg(worker.villager, Leg::Back);
+        }
+    }
+
+    /// Takes one unit off a tree or node; the last one fells or exhausts it.
+    fn take_one(&mut self, target: Entity) -> bool {
+        let Ok((_, mut node, &footprint)) = self.nodes.get_mut(target) else {
+            return false;
+        };
+        if node.remaining == 0 {
+            return false;
+        }
+        node.remaining -= 1;
+        if node.remaining == 0 {
+            self.grid.unblock(footprint);
+            self.spent.push(target);
+        }
+        true
+    }
+
+    fn carry_back(
+        &mut self,
+        worker: &mut Worker,
+        target: Entity,
+        kind: ResourceKind,
+        source: Option<Source>,
+    ) {
+        set_leg(worker.villager, Leg::Back);
+        if !worker.route.0.is_empty() {
+            return;
+        }
+        let building = building_footprint();
+        if !building.touches(cell_of(worker.at)) {
+            if !self.walk(worker, Goal::Beside(building)) {
+                Self::idle(worker);
+            }
+            return;
+        }
+        if let Some(load) = worker.villager.carrying.take() {
+            self.stock.add(load.kind, load.amount);
+        }
+        match source {
+            Some(source) => {
+                worker.villager.task = Task::Gather {
+                    target,
+                    kind,
+                    leg: Leg::Out,
+                };
+                if !self.walk(worker, Goal::Beside(source.footprint)) {
+                    Self::idle(worker);
+                }
+            }
+            None => Self::idle(worker),
+        }
+    }
+}
+
+fn gather_food(farm: Entity, leg: Leg) -> Task {
+    Task::Gather {
+        target: farm,
+        kind: ResourceKind::Food,
+        leg,
+    }
+}
+
+fn set_leg(villager: &mut Villager, leg: Leg) {
+    if let Task::Gather { target, kind, .. } = villager.task {
+        villager.task = Task::Gather { target, kind, leg };
+    }
+}
+
+/// Runs every villager's task: gathering and carrying back, building, or waiting once a walk is
+/// over.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Res<T> is a Bevy SystemParam; systems take it by value, not by reference"
+)]
+fn work_villagers(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut grid: ResMut<NavGrid>,
+    mut stock: ResMut<Stock>,
+    mut villagers: Query<(
+        Entity,
+        &mut Villager,
+        &mut Route,
+        &mut Facing,
+        &GroundPosition,
+    )>,
+    mut nodes: Query<NodeData>,
+    mut farms: Query<FarmData>,
+) {
+    // Whoever was already farming a farm keeps it; anyone else sent there finds it taken.
+    let mut farmers = HashMap::new();
+    for (entity, villager, ..) in &villagers {
+        if let Task::Gather {
+            target,
+            kind: ResourceKind::Food,
+            leg: Leg::Work,
+        } = villager.task
+        {
+            farmers.entry(target).or_insert(entity);
+        }
+    }
+    let mut place = Workplace {
+        delta: time.delta_secs(),
+        grid: &mut grid,
+        stock: &mut stock,
+        spent: Vec::new(),
+        nodes: &mut nodes,
+        farms: &mut farms,
+        farmers,
+    };
+    for (entity, mut villager, mut route, mut facing, position) in &mut villagers {
+        villager.working = false;
+        let mut worker = Worker {
+            entity,
+            villager: &mut villager,
+            route: &mut route,
+            facing: &mut facing,
+            at: position.0,
+        };
+        match worker.villager.task {
+            Task::Idle => {}
+            Task::Walk => {
+                if worker.route.0.is_empty() {
+                    worker.villager.take_up(Task::Idle);
+                }
+            }
+            Task::Build { site } => place.build(&mut worker, site),
+            Task::Gather { target, kind, leg } => place.gather(&mut worker, target, kind, leg),
+        }
+    }
+    for spent in place.spent {
+        commands.entity(spent).despawn();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use core::time::Duration;
+
+    use bevy::prelude::*;
+    use bevy::time::TimeUpdateStrategy;
+
+    use super::{
+        CARRY_CAPACITY, FARM_COST, Farm, Leg, Order, PlaceFarm, ResourceKind, ResourceNode,
+        STARTING_VILLAGERS, Stock, TRAIN_TIME, Target, Task, Terrain, TrainVillager, Training,
+        VILLAGER_COST, Villager, deposit,
+    };
+    use crate::iso::GroundPosition;
+    use crate::map::Deposit;
+    use crate::nav::{Footprint, NavGrid, building_footprint, cell_of};
+    use crate::run::{AppState, GameSave, RunPlugin};
+
+    const STEP: Duration = Duration::from_millis(100);
+
+    fn running_app(terrain: Terrain) -> App {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins);
+        app.insert_resource(GameSave::default());
+        app.add_plugins(RunPlugin);
+        app.insert_resource(terrain);
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(STEP));
+        app.insert_state(AppState::InRun);
+        app.update();
+        app
+    }
+
+    fn run_for(app: &mut App, time: Duration) {
+        for _ in 0..time.as_millis() / STEP.as_millis() {
+            app.update();
+        }
+    }
+
+    fn villagers(app: &mut App) -> Vec<Entity> {
+        let mut query = app.world_mut().query_filtered::<Entity, With<Villager>>();
+        let mut found: Vec<Entity> = query.iter(app.world()).collect();
+        found.sort();
+        found
+    }
+
+    fn villager(app: &App, entity: Entity) -> Villager {
+        app.world()
+            .get::<Villager>(entity)
+            .expect("still a villager")
+            .clone()
+    }
+
+    fn stock(app: &App, kind: ResourceKind) -> u32 {
+        app.world().resource::<Stock>().get(kind)
+    }
+
+    fn plant(app: &mut App, cell: IVec2, kind: ResourceKind) -> Entity {
+        app.world_mut()
+            .resource_mut::<NavGrid>()
+            .block(Footprint::cell(cell));
+        app.world_mut().spawn(deposit(Deposit { cell, kind })).id()
+    }
+
+    fn order(app: &mut App, villagers: Vec<Entity>, target: Target) {
+        app.world_mut().write_message(Order { villagers, target });
+    }
+
+    fn building_cell(offset: IVec2) -> IVec2 {
+        building_footprint().max + offset
+    }
+
+    #[test]
+    fn a_run_starts_with_three_villagers_by_the_building_and_some_stock() {
+        let mut app = running_app(Terrain::Bare);
+        let found = villagers(&mut app);
+        assert_eq!(found.len(), STARTING_VILLAGERS);
+        for entity in found {
+            let at = app.world().get::<GroundPosition>(entity).expect("placed").0;
+            assert!(at.length() < 8.0, "standing at {at}");
+            assert_eq!(villager(&app, entity).task, Task::Idle);
+        }
+        assert_eq!(stock(&app, ResourceKind::Food), 200);
+        assert_eq!(stock(&app, ResourceKind::Wood), 150);
+        assert_eq!(stock(&app, ResourceKind::Gold), 0);
+    }
+
+    #[test]
+    fn a_generated_map_blocks_every_tree_and_node_it_spawns() {
+        let mut app = running_app(Terrain::Seeded(5));
+        let mut nodes = app.world_mut().query::<&Footprint>();
+        let footprints: Vec<Footprint> = nodes.iter(app.world()).copied().collect();
+        assert!(footprints.len() > 1000, "{} nodes", footprints.len());
+        let grid = app.world().resource::<NavGrid>();
+        assert!(footprints.iter().all(|&f| !grid.is_free(f.min)));
+    }
+
+    #[test]
+    fn a_villager_chops_a_load_and_carries_it_to_the_building() {
+        let mut app = running_app(Terrain::Bare);
+        let tree = plant(
+            &mut app,
+            building_cell(IVec2::new(6, 2)),
+            ResourceKind::Wood,
+        );
+        let worker = villagers(&mut app)[0];
+        order(&mut app, vec![worker], Target::Thing(tree));
+
+        run_for(&mut app, Duration::from_secs(10));
+        let chopping = villager(&app, worker);
+        assert!(matches!(chopping.task, Task::Gather { leg: Leg::Work, .. }));
+        assert!(chopping.working);
+
+        run_for(&mut app, Duration::from_secs(25));
+        assert_eq!(stock(&app, ResourceKind::Wood), 150 + CARRY_CAPACITY);
+        let left = app
+            .world()
+            .get::<ResourceNode>(tree)
+            .expect("still standing");
+        assert!(left.remaining < ResourceKind::Wood.per_node() - CARRY_CAPACITY);
+    }
+
+    #[test]
+    fn a_felled_tree_frees_its_cell_and_the_villager_moves_to_the_next_one() {
+        let mut app = running_app(Terrain::Bare);
+        let first_cell = building_cell(IVec2::new(5, 0));
+        let first = plant(&mut app, first_cell, ResourceKind::Wood);
+        let second = plant(
+            &mut app,
+            building_cell(IVec2::new(7, 0)),
+            ResourceKind::Wood,
+        );
+        app.world_mut()
+            .get_mut::<ResourceNode>(first)
+            .expect("planted")
+            .remaining = 2;
+        let worker = villagers(&mut app)[0];
+        order(&mut app, vec![worker], Target::Thing(first));
+
+        run_for(&mut app, Duration::from_secs(15));
+        assert!(app.world().get_entity(first).is_err());
+        assert!(app.world().resource::<NavGrid>().is_free(first_cell));
+        assert!(matches!(
+            villager(&app, worker).task,
+            Task::Gather { target, .. } if target == second
+        ));
+    }
+
+    #[test]
+    fn a_spent_node_with_nothing_like_it_nearby_sends_the_load_home() {
+        let mut app = running_app(Terrain::Bare);
+        let rock = plant(
+            &mut app,
+            building_cell(IVec2::new(4, 4)),
+            ResourceKind::Gold,
+        );
+        app.world_mut()
+            .get_mut::<ResourceNode>(rock)
+            .expect("placed")
+            .remaining = 3;
+        let worker = villagers(&mut app)[0];
+        order(&mut app, vec![worker], Target::Thing(rock));
+
+        run_for(&mut app, Duration::from_secs(40));
+        assert_eq!(stock(&app, ResourceKind::Gold), 3);
+        assert_eq!(villager(&app, worker).task, Task::Idle);
+    }
+
+    #[test]
+    fn training_costs_food_and_takes_its_time() {
+        let mut app = running_app(Terrain::Bare);
+        app.world_mut().write_message(TrainVillager);
+        app.update();
+        assert_eq!(stock(&app, ResourceKind::Food), 200 - VILLAGER_COST[0].1);
+        assert_eq!(app.world().resource::<Training>().queued, 1);
+
+        run_for(&mut app, TRAIN_TIME.saturating_sub(STEP * 3));
+        assert_eq!(villagers(&mut app).len(), STARTING_VILLAGERS);
+        run_for(&mut app, STEP * 4);
+        assert_eq!(villagers(&mut app).len(), STARTING_VILLAGERS + 1);
+        assert_eq!(app.world().resource::<Training>().queued, 0);
+    }
+
+    #[test]
+    fn no_villager_is_queued_without_the_food_for_it() {
+        let mut app = running_app(Terrain::Bare);
+        for _ in 0..5 {
+            app.world_mut().write_message(TrainVillager);
+        }
+        app.update();
+        assert_eq!(app.world().resource::<Training>().queued, 4);
+        assert_eq!(stock(&app, ResourceKind::Food), 0);
+    }
+
+    #[test]
+    fn villagers_build_a_farm_then_farm_it_one_at_a_time() {
+        let mut app = running_app(Terrain::Bare);
+        let workers = villagers(&mut app);
+        let corner = building_cell(IVec2::new(4, -1));
+        app.world_mut().write_message(PlaceFarm {
+            min: corner,
+            builders: workers.clone(),
+        });
+        app.update();
+        assert_eq!(stock(&app, ResourceKind::Wood), 150 - FARM_COST[0].1);
+        let farm = {
+            let mut farms = app.world_mut().query_filtered::<Entity, With<Farm>>();
+            farms.single(app.world()).expect("one farm laid out")
+        };
+        assert!(!app.world().resource::<NavGrid>().is_free(corner));
+
+        run_for(&mut app, Duration::from_secs(12));
+        assert!(app.world().get::<Farm>(farm).expect("a farm").is_built());
+
+        run_for(&mut app, Duration::from_secs(3));
+        let farming: Vec<Task> = workers.iter().map(|&w| villager(&app, w).task).collect();
+        let at_work = farming
+            .iter()
+            .filter(|task| matches!(task, Task::Gather { leg: Leg::Work, .. }))
+            .count();
+        assert_eq!(at_work, 1, "{farming:?}");
+        assert_eq!(
+            farming.iter().filter(|&&task| task == Task::Idle).count(),
+            workers.len() - 1
+        );
+
+        run_for(&mut app, Duration::from_secs(30));
+        assert!(stock(&app, ResourceKind::Food) >= 200 + CARRY_CAPACITY);
+    }
+
+    #[test]
+    fn a_farm_is_refused_against_the_walls_or_on_a_tree() {
+        let mut app = running_app(Terrain::Bare);
+        let worker = villagers(&mut app)[0];
+        let tree_cell = building_cell(IVec2::new(9, 9));
+        plant(&mut app, tree_cell, ResourceKind::Wood);
+        for min in [building_cell(IVec2::ONE), tree_cell - IVec2::ONE] {
+            app.world_mut().write_message(PlaceFarm {
+                min,
+                builders: vec![worker],
+            });
+        }
+        app.update();
+        let mut farms = app.world_mut().query::<&Farm>();
+        assert_eq!(farms.iter(app.world()).count(), 0);
+        assert_eq!(stock(&app, ResourceKind::Wood), 150);
+    }
+
+    #[test]
+    fn a_group_sent_somewhere_spreads_out_there() {
+        let mut app = running_app(Terrain::Bare);
+        let group = villagers(&mut app);
+        let spot = Vec2::new(12.0, -6.0);
+        order(&mut app, group.clone(), Target::Ground(spot));
+        run_for(&mut app, Duration::from_secs(15));
+
+        let mut cells = Vec::new();
+        for entity in group {
+            assert_eq!(villager(&app, entity).task, Task::Idle);
+            let at = app.world().get::<GroundPosition>(entity).expect("placed").0;
+            assert!(at.distance(spot) < 2.5, "stopped at {at}");
+            cells.push(cell_of(at));
+        }
+        cells.sort_by_key(|c| (c.x, c.y));
+        cells.dedup();
+        assert_eq!(cells.len(), 3);
+    }
+
+    #[test]
+    fn switching_to_another_resource_drops_the_load() {
+        let mut app = running_app(Terrain::Bare);
+        let tree = plant(
+            &mut app,
+            building_cell(IVec2::new(5, 0)),
+            ResourceKind::Wood,
+        );
+        let rock = plant(
+            &mut app,
+            building_cell(IVec2::new(0, 8)),
+            ResourceKind::Stone,
+        );
+        let worker = villagers(&mut app)[0];
+        order(&mut app, vec![worker], Target::Thing(tree));
+        run_for(&mut app, Duration::from_secs(10));
+        assert!(villager(&app, worker).carrying.is_some());
+
+        order(&mut app, vec![worker], Target::Thing(rock));
+        app.update();
+        assert!(villager(&app, worker).carrying.is_none());
+    }
+}

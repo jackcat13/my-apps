@@ -5,13 +5,16 @@
 //! along the way is persisted the moment that happens, so it carries into the next run even
 //! if the process exits right after.
 //!
-//! No player-controlled units, towers, or gathering exist yet — that's the design doc's "full
-//! RTS-lite" scope, deferred past this first slice. The main building itself has no attack: it
+//! Villagers gather around the building (`economy.rs`), but nothing fights back yet: there are
+//! no towers or soldiers, and grunts ignore villagers. The main building itself has no attack: it
 //! is a passive target. A grunt that reaches it strikes once, which costs the building health,
 //! then collapses, banking its essence. Defensive capabilities (walls, turrets, garrisoned
 //! units) are future player-built structures, not something the building does for free — so
 //! this slice's survive-and-earn loop runs purely on the building's health pool against the
 //! grunts' strikes, with no combat on the player's side yet.
+//!
+//! Grunts walk round whatever stands on the map (trees, ore, farms) by following a flow field
+//! toward the building (`nav.rs`), then straight in for the last few metres.
 //!
 //! Everything here is measured on the ground, in metres ([`GroundPosition`]); `iso.rs` turns
 //! that into the screen pixels the baked art expects.
@@ -22,7 +25,9 @@ use core::time::Duration;
 use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
 
+use crate::economy::EconomyPlugin;
 use crate::iso::{self, GroundPosition, square_distance};
+use crate::nav::{FlowField, NavGrid, refresh_flow_field};
 use crate::save::{self, SaveData};
 
 /// Which screen the app is showing.
@@ -53,6 +58,10 @@ const ENEMY_REACH_M: f32 = 0.4;
 /// A grunt stops and strikes once its [`iso::square_distance`] from the building's centre is down
 /// to this.
 const ENEMY_STRIKE_RANGE_M: f32 = BUILDING_FOOTPRINT_HALF_M + ENEMY_REACH_M;
+/// Within this [`iso::square_distance`] of the building's centre a grunt stops following the flow
+/// field and walks straight at the wall: the ring of ground round the walls is kept clear
+/// (`economy::farm_fits`, `map::CLEARING_M`), and the flow ends on the cells touching the walls.
+const STRAIGHT_IN_M: f32 = ENEMY_STRIKE_RANGE_M + 2.5;
 /// How close to [`ENEMY_STRIKE_RANGE_M`] counts as there, in metres: a grunt stopped on that line
 /// by float arithmetic can sit a hair outside it.
 const ARRIVAL_TOLERANCE_M: f32 = 1e-3;
@@ -145,7 +154,13 @@ impl Default for EnemySpawnTimer {
     }
 }
 
-/// Owns the in-run gameplay: spawning the building and enemies, combat, and ending the run.
+/// The run's gameplay systems, everything that moves things on the ground. Drawing them where
+/// they stand (`iso::place_on_screen`) runs after.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct Simulation;
+
+/// Owns the in-run gameplay: spawning the building and enemies, combat, gathering (through
+/// [`EconomyPlugin`]), and ending the run.
 #[derive(Debug, Default)]
 pub struct RunPlugin;
 
@@ -159,19 +174,29 @@ impl Plugin for RunPlugin {
         app.init_state::<AppState>()
             .init_resource::<RunEssence>()
             .init_resource::<EnemySpawnTimer>()
+            .init_resource::<NavGrid>()
+            .init_resource::<FlowField>()
+            .add_plugins(EconomyPlugin)
             .add_systems(OnEnter(AppState::InRun), (spawn_building, reset_run))
             .add_systems(
                 Update,
                 (
                     spawn_enemies,
+                    refresh_flow_field,
                     move_enemies,
                     start_strikes,
                     land_strikes,
                     clear_fallen,
                     end_run_if_building_destroyed,
-                    iso::place_on_screen,
                 )
                     .chain()
+                    .in_set(Simulation)
+                    .run_if(in_state(AppState::InRun)),
+            )
+            .add_systems(
+                Update,
+                iso::place_on_screen
+                    .after(Simulation)
                     .run_if(in_state(AppState::InRun)),
             );
     }
@@ -237,24 +262,49 @@ fn spawn_enemies(
     ));
 }
 
-/// Walks every enemy straight at the building's centre, stopping it on the line where it can
-/// strike ([`ENEMY_STRIKE_RANGE_M`]) instead of letting it overlap the wall.
+/// Walks every enemy toward the building: round whatever stands in the way along the
+/// [`FlowField`], then straight in, stopping on the line where it can strike
+/// ([`ENEMY_STRIKE_RANGE_M`]) instead of letting it overlap the wall. A grunt with no way
+/// through (walled in) walks straight and pushes against what blocks it.
 #[expect(
     clippy::needless_pass_by_value,
     reason = "Res<T> is a Bevy SystemParam; systems take it by value, not by reference"
 )]
 fn move_enemies(
     time: Res<Time>,
+    grid: Res<NavGrid>,
+    field: Res<FlowField>,
     mut enemies: Query<&mut GroundPosition, (With<Enemy>, Without<Striking>)>,
 ) {
-    let step = ENEMY_WALK_SPEED_M * time.delta_secs();
     for mut position in &mut enemies {
-        let to_wall = distance_to_strike_range(position.0);
-        if to_wall <= ARRIVAL_TOLERANCE_M {
-            continue;
+        let mut step = ENEMY_WALK_SPEED_M * time.delta_secs();
+        // A step can carry a grunt past a waypoint; it walks the rest toward the next one.
+        for _ in 0..3 {
+            if step <= 0.0 {
+                break;
+            }
+            let to_wall = distance_to_strike_range(position.0);
+            if to_wall <= ARRIVAL_TOLERANCE_M {
+                break;
+            }
+            let waypoint = (square_distance(position.0) > STRAIGHT_IN_M)
+                .then(|| field.waypoint(&grid, position.0))
+                .flatten();
+            let Some(target) = waypoint else {
+                let heading = -position.0.normalize_or_zero();
+                position.0 += heading * step.min(to_wall);
+                break;
+            };
+            let ahead = target - position.0;
+            let distance = ahead.length();
+            if distance <= step {
+                position.0 = target;
+                step -= distance;
+            } else {
+                position.0 += ahead / distance * step;
+                step = 0.0;
+            }
         }
-        let heading = -position.0.normalize_or_zero();
-        position.0 += heading * step.min(to_wall);
     }
 }
 
@@ -373,7 +423,9 @@ mod tests {
         ENEMY_STRIKE_RANGE_M, ENEMY_STRIKE_TIME, ENEMY_WALK_SPEED_M, Enemy, FALLEN_LIFETIME,
         Fallen, GameSave, Health, MainBuilding, RunEssence, RunPlugin, Striking,
     };
+    use crate::economy::Terrain;
     use crate::iso::{GroundPosition, square_distance, to_screen};
+    use crate::nav::{Footprint, NavGrid, cell_of};
 
     const STEP: Duration = Duration::from_millis(100);
 
@@ -382,6 +434,7 @@ mod tests {
         app.add_plugins(MinimalPlugins);
         app.insert_resource(GameSave::default());
         app.add_plugins(RunPlugin);
+        app.insert_resource(Terrain::Bare);
         app
     }
 
@@ -493,16 +546,56 @@ mod tests {
         let start = Vec2::new(-60.0, 20.0);
         let enemy = spawn_enemy_at(&mut app, start);
 
+        let mut walked = 0.0;
+        let mut at = start;
         for _ in 0..10 {
             app.update();
+            let now = ground_position(&app, enemy);
+            walked += at.distance(now);
+            at = now;
         }
 
-        let walked = start.distance(ground_position(&app, enemy));
         assert!(
             (walked - ENEMY_WALK_SPEED_M).abs() < 1e-3,
             "walked {walked} m"
         );
-        assert!(ground_position(&app, enemy).perp_dot(start).abs() < 1e-3);
+        // Across open ground the flow leads it more or less straight in.
+        let off_line = at.perp_dot(start.normalize()).abs();
+        assert!(off_line < 0.8, "{off_line} m off the straight line");
+    }
+
+    #[test]
+    fn enemies_walk_round_what_stands_between_them_and_the_building() {
+        let mut app = running_app();
+        let start = Vec2::new(-20.0, 0.0);
+        // A wall of trees across the straight way in, 10 cells either side of it.
+        let middle = cell_of(Vec2::new(-12.0, 0.0));
+        let wall = Footprint {
+            min: middle - IVec2::new(1, 10),
+            max: middle + IVec2::new(1, 10),
+        };
+        let mut grid = NavGrid::default();
+        grid.block(wall);
+        grid.block(crate::nav::building_footprint());
+        app.insert_resource(grid);
+        let enemy = spawn_enemy_at(&mut app, start);
+
+        let mut struck = false;
+        for _ in 0..400 {
+            app.update();
+            if app.world().get::<Enemy>(enemy).is_none()
+                || app.world().get::<Striking>(enemy).is_some()
+            {
+                struck = true;
+                break;
+            }
+            let at = ground_position(&app, enemy);
+            assert!(
+                !wall.contains(cell_of(at)),
+                "walked through the wall at {at}"
+            );
+        }
+        assert!(struck, "never reached the building");
     }
 
     #[test]

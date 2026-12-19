@@ -8,11 +8,14 @@
 //! The main menu moves and zooms the same camera to frame its scene (`menu.rs`), so every run
 //! starts by putting it back over the building at 1:1.
 
+use core::f32::consts::SQRT_2;
+
 use bevy::prelude::*;
 use bevy::window::{PrimaryWindow, Window};
 
 use crate::iso::{PX_PER_M_ACROSS, PX_PER_M_DEEP};
-use crate::run::{AppState, ENEMY_SPAWN_RADIUS};
+use crate::nav::MAP_HALF_M;
+use crate::run::AppState;
 
 /// World units the camera moves per second, holding one direction at full speed (keyboard or
 /// edge-pan); diagonal movement is normalized so it isn't faster than a single axis.
@@ -20,12 +23,12 @@ const CAMERA_PAN_SPEED: f32 = 500.0;
 /// How close the cursor has to get to a window edge, in pixels, before edge-panning kicks in.
 const EDGE_PAN_MARGIN_PX: f32 = 24.0;
 /// How far from the building at the world origin the camera can pan, in screen pixels each way:
-/// out to where the spawn ring's widest and deepest points are drawn, so any grunt can be
-/// scrolled to. `pub(crate)` so `world::ground_size` can lay the ground out past it, far enough
-/// that its edge never shows.
+/// out to the map's corners (`nav::MAP_HALF_M` along each model axis, so √2 times that along the
+/// screen's), which also takes in the whole spawn ring. `pub(crate)` so `world::ground_size` can
+/// lay the ground out past it, far enough that its edge never shows.
 pub(crate) const CAMERA_PAN_LIMIT: Vec2 = Vec2::new(
-    ENEMY_SPAWN_RADIUS * PX_PER_M_ACROSS,
-    ENEMY_SPAWN_RADIUS * PX_PER_M_DEEP,
+    MAP_HALF_M * SQRT_2 * PX_PER_M_ACROSS,
+    MAP_HALF_M * SQRT_2 * PX_PER_M_DEEP,
 );
 
 /// Owns strategy-game-style camera panning during a run. See the module doc comment for why

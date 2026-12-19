@@ -67,13 +67,40 @@ pub(crate) fn depth(screen_y: f32) -> f32 {
     -screen_y * Z_PER_PX
 }
 
+/// The ground point (`x` = `u`, `y` = `v`, in metres) drawn at a screen position: the inverse of
+/// [`to_screen`], for a point on the ground.
+pub(crate) fn to_ground(screen: Vec2) -> Vec2 {
+    Vec2::new(screen.x / PX_PER_M_ACROSS, -screen.y / PX_PER_M_DEEP)
+}
+
+/// The shape something is drawn as, for telling whether the cursor is on it: a square base laid
+/// out along the models' X/Y axes, `half_m` from its centre each way (a diamond on screen), swept
+/// straight up by `height_m`. Close to the outline of anything baked standing on such a base.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Silhouette {
+    pub(crate) half_m: f32,
+    pub(crate) height_m: f32,
+}
+
+impl Silhouette {
+    /// Whether `offset`, in screen pixels from the base's centre (+y up), falls on the shape.
+    pub(crate) fn covers(self, offset: Vec2) -> bool {
+        // The diamond's half-height at this column: its corners sit √2 times `half_m` out along
+        // the screen's axes.
+        let half_height = PX_PER_M_DEEP * (SQRT_2 * self.half_m - offset.x.abs() / PX_PER_M_ACROSS);
+        half_height >= 0.0
+            && offset.y >= -half_height
+            && offset.y <= self.height_m * PX_PER_M_UP + half_height
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use core::f32::consts::SQRT_2;
 
     use bevy::prelude::*;
 
-    use super::{depth, square_distance, to_screen};
+    use super::{Silhouette, depth, square_distance, to_ground, to_screen};
 
     /// `scene.project` for a point on the ground, given in the models' X/Y axes:
     /// sx = (X + Y)·16√2, sy (down) = (X − Y)·8√2.
@@ -109,5 +136,30 @@ mod tests {
     fn lower_on_screen_draws_in_front() {
         assert!(depth(-10.0) > depth(0.0));
         assert!(depth(0.0) > depth(10.0));
+    }
+
+    #[test]
+    fn a_ground_point_comes_back_from_where_it_is_drawn() {
+        let ground = Vec2::new(-12.5, 40.25);
+        assert_eq!(to_ground(to_screen(ground)), ground);
+    }
+
+    #[test]
+    fn a_silhouette_covers_its_base_and_its_height_and_nothing_past_them() {
+        let shape = Silhouette {
+            half_m: 1.0,
+            height_m: 2.0,
+        };
+        let front = to_screen(Vec2::new(0.0, SQRT_2));
+        let right = to_screen(Vec2::new(SQRT_2, 0.0));
+        let top = Vec2::new(0.0, 2.0 * super::PX_PER_M_UP - front.y);
+
+        assert!(shape.covers(Vec2::ZERO));
+        assert!(shape.covers(front + Vec2::Y));
+        assert!(!shape.covers(front - Vec2::Y));
+        assert!(shape.covers(right - Vec2::X));
+        assert!(!shape.covers(right + Vec2::X));
+        assert!(shape.covers(top - Vec2::Y));
+        assert!(!shape.covers(top + Vec2::Y));
     }
 }

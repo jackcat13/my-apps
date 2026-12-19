@@ -9,8 +9,7 @@
 //! Pixel grid: the scene is drawn at [`MenuView::zoom`] screen pixels per art pixel. The column is
 //! laid out on a grid of [`UI_PX`] logical pixels, one pixel of Press Start 2P at [`TEXT_SIZE`], and
 //! from 3× zoom up [`UiScale`] stretches that grid to the scene's pixel size. Every size here is a
-//! whole number of `UI_PX`, and every colour is one of the art's (`tools/art-rig/palette.hex`):
-//! tests check both.
+//! whole number of `UI_PX`, and every colour comes from `palette.rs`: tests check both.
 
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
@@ -21,32 +20,18 @@ use bevy::ui_widgets::{Activate, Button};
 use bevy::window::PrimaryWindow;
 
 use crate::iso::{GroundPosition, screen_translation};
+use crate::palette::{
+    EARTH0, EARTH1, EMBER0, EMBER1, EMBER2, EMBER4, ESSENCE3, PURPLE0, PURPLE1, PURPLE2, PURPLE3,
+    PURPLE5, PURPLE6, VOID, VOID2,
+};
 use crate::run::{AppState, GameSave, main_building};
 
-const PIXEL_FONT: &str = "fonts/PressStart2P-Regular.ttf";
+pub(crate) const PIXEL_FONT: &str = "fonts/PressStart2P-Regular.ttf";
 const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
-
-// The art's palette (`tools/art-rig/palette.hex`), by the names `tools/art-rig/eot/palette.py`
-// gives them.
-const VOID: Color = Color::srgb_u8(0x06, 0x05, 0x0a);
-const VOID2: Color = Color::srgb_u8(0x0e, 0x0b, 0x16);
-const PURPLE0: Color = Color::srgb_u8(0x16, 0x12, 0x24);
-const PURPLE1: Color = Color::srgb_u8(0x20, 0x1b, 0x33);
-const PURPLE2: Color = Color::srgb_u8(0x2c, 0x26, 0x45);
-const PURPLE3: Color = Color::srgb_u8(0x3b, 0x34, 0x59);
-const PURPLE5: Color = Color::srgb_u8(0x65, 0x5c, 0x8a);
-const PURPLE6: Color = Color::srgb_u8(0x84, 0x7a, 0xa8);
-const EARTH0: Color = Color::srgb_u8(0x1c, 0x17, 0x18);
-const EARTH1: Color = Color::srgb_u8(0x2b, 0x22, 0x20);
-const EMBER0: Color = Color::srgb_u8(0x4a, 0x15, 0x10);
-const EMBER1: Color = Color::srgb_u8(0x7d, 0x23, 0x16);
-const EMBER2: Color = Color::srgb_u8(0xb8, 0x3d, 0x1b);
-const EMBER4: Color = Color::srgb_u8(0xff, 0xaa, 0x3b);
-const ESSENCE3: Color = Color::srgb_u8(0xeb, 0x94, 0xff);
 
 /// One pixel of the menu column at `UiScale(1.0)`, in logical pixels: Press Start 2P draws its
 /// glyphs on an 8-pixel grid, so at [`TEXT_SIZE`] each of the font's pixels is two wide.
-const UI_PX: f32 = 2.0;
+pub(crate) const UI_PX: f32 = 2.0;
 const TEXT_SIZE: f32 = 8.0 * UI_PX;
 /// Three of the text's pixels to each of the title's, so they still land on the grid.
 const TITLE_SIZE: f32 = 3.0 * TEXT_SIZE;
@@ -69,13 +54,13 @@ const TITLE_GAP: f32 = 16.0 * UI_PX;
 const ESSENCE_GAP: f32 = 22.0 * UI_PX;
 
 /// A button inside its outline, which Bevy draws outside the node: 320×48 with it.
-const BUTTON_SIZE: Vec2 = Vec2::new(158.0 * UI_PX, 22.0 * UI_PX);
-const BUTTON_OUTLINE: f32 = UI_PX;
-const BUTTON_BEVEL: f32 = UI_PX;
+pub(crate) const BUTTON_SIZE: Vec2 = Vec2::new(158.0 * UI_PX, 22.0 * UI_PX);
+pub(crate) const BUTTON_OUTLINE: f32 = UI_PX;
+pub(crate) const BUTTON_BEVEL: f32 = UI_PX;
 /// Between one button's outline and the next one's.
-const BUTTON_GAP: f32 = 6.0 * UI_PX;
+pub(crate) const BUTTON_GAP: f32 = 6.0 * UI_PX;
 /// Inside the bevel, on either side, and between the torch's slot and the label.
-const BUTTON_PADDING: f32 = 6.0 * UI_PX;
+pub(crate) const BUTTON_PADDING: f32 = 6.0 * UI_PX;
 /// The flame on the hovered button: its 6×14 frame (`torch_flame.atlas.ron`) at two screen
 /// pixels per art pixel, like the text. `pub(crate)` so a `world.rs` test can hold it to the
 /// sheet.
@@ -139,7 +124,7 @@ impl MenuAction {
 
 /// How a menu button is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ButtonState {
+pub(crate) enum ButtonState {
     Idle,
     Hovered,
     Pressed,
@@ -147,7 +132,7 @@ enum ButtonState {
 }
 
 impl ButtonState {
-    fn of(disabled: bool, hovered: bool, pressed: bool) -> Self {
+    pub(crate) fn of(disabled: bool, hovered: bool, pressed: bool) -> Self {
         if disabled {
             Self::Disabled
         } else if pressed {
@@ -161,7 +146,7 @@ impl ButtonState {
 
     /// Cool stone at rest, firelit under the cursor, sunk in while pressed, and darker still
     /// while there is nothing behind it.
-    fn look(self) -> ButtonLook {
+    pub(crate) fn look(self) -> ButtonLook {
         match self {
             Self::Idle => ButtonLook {
                 fill: PURPLE1,
@@ -198,16 +183,16 @@ impl ButtonState {
 /// A button's colours in one state: its fill, its bevel's lit (top, left) and shaded (bottom,
 /// right) sides, its label, and whether a torch burns beside the label.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct ButtonLook {
-    fill: Color,
+pub(crate) struct ButtonLook {
+    pub(crate) fill: Color,
     lit: Color,
     shade: Color,
-    label: Color,
+    pub(crate) label: Color,
     torch: bool,
 }
 
 impl ButtonLook {
-    fn bevel(self) -> BorderColor {
+    pub(crate) fn bevel(self) -> BorderColor {
         BorderColor {
             top: self.lit,
             right: self.shade,
@@ -342,7 +327,7 @@ fn spawn_menu(mut commands: Commands, asset_server: Res<AssetServer>, save: Res<
         });
 }
 
-fn font_at(font: &Handle<Font>, size: f32) -> TextFont {
+pub(crate) fn font_at(font: &Handle<Font>, size: f32) -> TextFont {
     TextFont {
         font: font.clone().into(),
         font_size: FontSize::Px(size),
@@ -353,7 +338,7 @@ fn font_at(font: &Handle<Font>, size: f32) -> TextFont {
 
 /// One line of text at [`TEXT_SIZE`], its line exactly as tall as the glyphs so it sits on the
 /// grid.
-fn text(font: &Handle<Font>, content: &str, color: Color) -> impl Bundle {
+pub(crate) fn text(font: &Handle<Font>, content: &str, color: Color) -> impl Bundle {
     (
         Text::new(content),
         font_at(font, TEXT_SIZE),
@@ -564,11 +549,10 @@ mod tests {
     use bevy::prelude::*;
 
     use super::{
-        BUTTON_BEVEL, BUTTON_GAP, BUTTON_OUTLINE, BUTTON_PADDING, BUTTON_SIZE, ButtonState, EARTH0,
-        EARTH1, EMBER0, EMBER1, EMBER2, EMBER4, ESSENCE_GAP, ESSENCE3, FOOTER_INSET, KEEP_DROP_PX,
-        LURKERS, MenuAction, MenuView, PANEL_FADE_STEP, PANEL_INSET, PANEL_WIDTH, PURPLE0, PURPLE1,
-        PURPLE2, PURPLE3, PURPLE5, PURPLE6, TEXT_SIZE, TITLE_GAP, TITLE_LINE_HEIGHT, TITLE_SHADOW,
-        TITLE_SIZE, TORCH_ICON_SIZE, UI_PX, VOID, VOID2, column_width,
+        BUTTON_BEVEL, BUTTON_GAP, BUTTON_OUTLINE, BUTTON_PADDING, BUTTON_SIZE, ButtonState,
+        ESSENCE_GAP, FOOTER_INSET, KEEP_DROP_PX, LURKERS, MenuAction, MenuView, PANEL_FADE_STEP,
+        PANEL_INSET, PANEL_WIDTH, TEXT_SIZE, TITLE_GAP, TITLE_LINE_HEIGHT, TITLE_SHADOW,
+        TITLE_SIZE, TORCH_ICON_SIZE, UI_PX, column_width,
     };
     use crate::iso::{square_distance, to_screen};
     use crate::run::BUILDING_FOOTPRINT_HALF_M;
@@ -583,23 +567,6 @@ mod tests {
         Vec2::new(2560.0, 1440.0),
         Vec2::new(3840.0, 2160.0),
     ];
-
-    #[test]
-    fn every_colour_is_one_of_the_arts() {
-        let palette: Vec<Color> = include_str!("../tools/art-rig/palette.hex")
-            .lines()
-            .filter_map(|line| Srgba::hex(line.trim()).ok())
-            .map(Color::from)
-            .collect();
-        assert_eq!(palette.len(), 28, "palette.hex lists 28 colours");
-        let used = [
-            VOID, VOID2, PURPLE0, PURPLE1, PURPLE2, PURPLE3, PURPLE5, PURPLE6, EARTH0, EARTH1,
-            EMBER0, EMBER1, EMBER2, EMBER4, ESSENCE3,
-        ];
-        for colour in used {
-            assert!(palette.contains(&colour), "{colour:?} is off the palette");
-        }
-    }
 
     #[test]
     fn every_size_is_whole_pixels_of_the_font() {

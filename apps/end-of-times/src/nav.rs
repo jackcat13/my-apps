@@ -1,0 +1,709 @@
+//! Walking around what stands on the map. The map is a grid of one-metre cells laid out along the
+//! models' X/Y axes (the Main building's walls), so a cell is a diamond on screen and a building's
+//! square base covers whole cells. Trees, ore nodes, farms and the Main building block the cells
+//! they stand on; units walk round them.
+//!
+//! Two ways to get somewhere:
+//! - **Grunts** all want the same place, the Main building, so one [`FlowField`] holds every
+//!   cell's walking distance to it. A grunt steps toward its lowest neighbour, looking a few cells
+//!   ahead so it walks straight lines rather than a staircase.
+//! - **Villagers** each want somewhere different, so each order runs an A* search
+//!   ([`find_path`]) and then pulls the path tight into a few straight legs.
+//!
+//! Moving between cells costs 10 straight and 14 diagonally (√2 ≈ 1.4), and a diagonal step may
+//! not cut the corner of a blocked cell.
+
+use core::cmp::Reverse;
+use core::f32::consts::FRAC_1_SQRT_2;
+use std::collections::{BinaryHeap, HashMap};
+
+use bevy::prelude::*;
+
+use crate::run::BUILDING_FOOTPRINT_HALF_M;
+
+/// The map is a square of this many cells each way, centred on the Main building.
+pub(crate) const MAP_CELLS: i32 = 384;
+/// Half the map's width, in metres (one cell is one metre).
+pub(crate) const MAP_HALF_M: f32 = 192.0;
+
+const STRAIGHT: u32 = 10;
+const DIAGONAL: u32 = 14;
+/// Unreachable, in a [`FlowField`].
+const FAR: u32 = u32::MAX;
+/// How many cells ahead a grunt looks along the flow for a straight line to walk.
+const LOOKAHEAD: usize = 6;
+/// Spacing of the samples [`NavGrid::clear_line`] checks, in metres: under half a cell, so a line
+/// can't hop over a blocked cell's corner unseen.
+const LINE_STEP_M: f32 = 0.25;
+/// Longest leg a pulled-tight path keeps, in metres, so pulling stays cheap on long paths.
+const MAX_LEG_M: f32 = 24.0;
+/// Most cells an A* search looks at before settling for the closest it got.
+const SEARCH_LIMIT: usize = 30_000;
+
+/// The 8 neighbours of a cell and what stepping to each costs.
+const NEIGHBOURS: [(IVec2, u32); 8] = [
+    (IVec2::new(1, 0), STRAIGHT),
+    (IVec2::new(-1, 0), STRAIGHT),
+    (IVec2::new(0, 1), STRAIGHT),
+    (IVec2::new(0, -1), STRAIGHT),
+    (IVec2::new(1, 1), DIAGONAL),
+    (IVec2::new(1, -1), DIAGONAL),
+    (IVec2::new(-1, 1), DIAGONAL),
+    (IVec2::new(-1, -1), DIAGONAL),
+];
+
+/// A ground point (`u`, `v`) in the models' X/Y axes. The rotation is its own inverse, so this
+/// also turns model X/Y back into ground `u`/`v`.
+pub(crate) fn rotate(point: Vec2) -> Vec2 {
+    Vec2::new(point.x + point.y, point.x - point.y) * FRAC_1_SQRT_2
+}
+
+/// The cell a ground point (`u`, `v`, in metres) lies in. Off the map is a cell too, just not one
+/// [`NavGrid`] holds.
+pub(crate) fn cell_of(ground: Vec2) -> IVec2 {
+    (rotate(ground) + Vec2::splat(MAP_HALF_M))
+        .floor()
+        .as_ivec2()
+}
+
+/// The ground point (`u`, `v`, in metres) at the centre of `cell`.
+pub(crate) fn cell_centre(cell: IVec2) -> Vec2 {
+    rotate(cell.as_vec2() + Vec2::splat(0.5 - MAP_HALF_M))
+}
+
+/// The cells something stands on: a rectangle of whole cells, both corners included.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Footprint {
+    pub(crate) min: IVec2,
+    pub(crate) max: IVec2,
+}
+
+impl Footprint {
+    pub(crate) const fn cell(cell: IVec2) -> Self {
+        Self {
+            min: cell,
+            max: cell,
+        }
+    }
+
+    /// `size` × `size` cells from `min`.
+    pub(crate) fn square(min: IVec2, size: i32) -> Self {
+        Self {
+            min,
+            max: min + IVec2::splat(size - 1),
+        }
+    }
+
+    /// The cells covering a square base `half` metres from the map's centre each way.
+    pub(crate) fn centred(half: f32) -> Self {
+        Self {
+            min: Vec2::splat(MAP_HALF_M - half).floor().as_ivec2(),
+            max: Vec2::splat(MAP_HALF_M + half).floor().as_ivec2(),
+        }
+    }
+
+    pub(crate) fn contains(self, cell: IVec2) -> bool {
+        cell.cmpge(self.min).all() && cell.cmple(self.max).all()
+    }
+
+    /// Whether `cell` is right beside this footprint (diagonally included) without being on it:
+    /// where a unit stands to work at it.
+    pub(crate) fn touches(self, cell: IVec2) -> bool {
+        let grown = Self {
+            min: self.min - IVec2::ONE,
+            max: self.max + IVec2::ONE,
+        };
+        grown.contains(cell) && !self.contains(cell)
+    }
+
+    pub(crate) fn cells(self) -> impl Iterator<Item = IVec2> {
+        (self.min.y..=self.max.y)
+            .flat_map(move |y| (self.min.x..=self.max.x).map(move |x| IVec2::new(x, y)))
+    }
+
+    /// The ground point at the middle of the footprint.
+    pub(crate) fn centre(self) -> Vec2 {
+        rotate((self.min + self.max + IVec2::ONE).as_vec2() * 0.5 - Vec2::splat(MAP_HALF_M))
+    }
+
+    /// The footprint's outer corners as ground points (`u`, `v`), in order round it: the
+    /// diamond it covers on screen.
+    pub(crate) fn corners(self) -> [Vec2; 4] {
+        let low = self.min.as_vec2() - Vec2::splat(MAP_HALF_M);
+        let high = (self.max + IVec2::ONE).as_vec2() - Vec2::splat(MAP_HALF_M);
+        [
+            Vec2::new(low.x, low.y),
+            Vec2::new(high.x, low.y),
+            Vec2::new(high.x, high.y),
+            Vec2::new(low.x, high.y),
+        ]
+        .map(rotate)
+    }
+
+    /// The cheapest a walk from `cell` to the nearest cell of this footprint could possibly cost.
+    fn estimate_from(self, cell: IVec2) -> u32 {
+        let gap = (self.min - cell).max(cell - self.max).max(IVec2::ZERO);
+        octile(gap)
+    }
+}
+
+/// The Main building's base.
+pub(crate) fn building_footprint() -> Footprint {
+    Footprint::centred(BUILDING_FOOTPRINT_HALF_M)
+}
+
+/// What it costs to cross `gap` cells with no obstacle in the way.
+fn octile(gap: IVec2) -> u32 {
+    let gap = gap.abs();
+    let (short, long) = (gap.min_element(), gap.max_element());
+    let (short, long) = (
+        u32::try_from(short).unwrap_or(0),
+        u32::try_from(long).unwrap_or(0),
+    );
+    DIAGONAL * short + STRAIGHT * (long - short)
+}
+
+/// Which cells something stands on. A cell can hold more than one thing for a moment (a farm laid
+/// over a villager's last tree stump is refused, but counting keeps unblocking honest), so each
+/// keeps a count. Every change bumps [`NavGrid::version`], which tells the [`FlowField`] to redo
+/// itself.
+#[derive(Resource, Debug, Clone)]
+pub(crate) struct NavGrid {
+    blocked: Vec<u8>,
+    version: u64,
+}
+
+impl Default for NavGrid {
+    fn default() -> Self {
+        let cells = usize::try_from(MAP_CELLS * MAP_CELLS).unwrap_or(0);
+        Self {
+            blocked: vec![0; cells],
+            version: 0,
+        }
+    }
+}
+
+impl NavGrid {
+    fn index(cell: IVec2) -> Option<usize> {
+        let inside = cell.cmpge(IVec2::ZERO).all() && cell.cmplt(IVec2::splat(MAP_CELLS)).all();
+        if !inside {
+            return None;
+        }
+        usize::try_from(cell.y * MAP_CELLS + cell.x).ok()
+    }
+
+    fn cell_at(index: usize) -> IVec2 {
+        let index = i32::try_from(index).unwrap_or(0);
+        IVec2::new(index % MAP_CELLS, index / MAP_CELLS)
+    }
+
+    /// On the map and with nothing standing on it.
+    pub(crate) fn is_free(&self, cell: IVec2) -> bool {
+        Self::index(cell).and_then(|i| self.blocked.get(i)) == Some(&0)
+    }
+
+    /// Every cell of `footprint` is on the map and free.
+    pub(crate) fn fits(&self, footprint: Footprint) -> bool {
+        footprint.cells().all(|cell| self.is_free(cell))
+    }
+
+    pub(crate) fn block(&mut self, footprint: Footprint) {
+        for cell in footprint.cells() {
+            if let Some(count) = Self::index(cell).and_then(|i| self.blocked.get_mut(i)) {
+                *count = count.saturating_add(1);
+            }
+        }
+        self.version = self.version.wrapping_add(1);
+    }
+
+    pub(crate) fn unblock(&mut self, footprint: Footprint) {
+        for cell in footprint.cells() {
+            if let Some(count) = Self::index(cell).and_then(|i| self.blocked.get_mut(i)) {
+                *count = count.saturating_sub(1);
+            }
+        }
+        self.version = self.version.wrapping_add(1);
+    }
+
+    pub(crate) const fn version(&self) -> u64 {
+        self.version
+    }
+
+    /// The neighbours of `cell` a unit can step to, and what each step costs: free cells, and
+    /// diagonals only where both cells beside the step are free too.
+    fn steps(&self, cell: IVec2) -> impl Iterator<Item = (IVec2, u32)> + '_ {
+        NEIGHBOURS.into_iter().filter_map(move |(offset, cost)| {
+            let next = cell + offset;
+            let corners_clear = offset.x == 0
+                || offset.y == 0
+                || (self.is_free(cell + IVec2::new(offset.x, 0))
+                    && self.is_free(cell + IVec2::new(0, offset.y)));
+            (self.is_free(next) && corners_clear).then_some((next, cost))
+        })
+    }
+
+    /// Whether a unit can walk straight from `from` to `to` without crossing a blocked cell. The
+    /// cell `from` stands in doesn't count, so a unit caught on a cell that just got blocked can
+    /// still walk out of it.
+    pub(crate) fn clear_line(&self, from: Vec2, to: Vec2) -> bool {
+        let start = cell_of(from);
+        let length = from.distance(to);
+        let mut travelled = 0.0;
+        while travelled < length {
+            let cell = cell_of(from.lerp(to, travelled / length));
+            if cell != start && !self.is_free(cell) {
+                return false;
+            }
+            travelled += LINE_STEP_M;
+        }
+        let end = cell_of(to);
+        end == start || self.is_free(end)
+    }
+
+    /// The free cell nearest `cell` (itself if it is free), searching rings out to `reach` cells.
+    pub(crate) fn nearest_free(&self, cell: IVec2, reach: i32) -> Option<IVec2> {
+        (0..=reach).find_map(|ring| {
+            ring_cells(cell, ring)
+                .filter(|&c| self.is_free(c))
+                .min_by_key(|&c| (c - cell).length_squared())
+        })
+    }
+
+    /// Up to `count` different free cells round `cell`, nearest first: where a group ordered to
+    /// one spot spreads out.
+    pub(crate) fn free_cells_around(&self, cell: IVec2, count: usize) -> Vec<IVec2> {
+        let mut found = Vec::with_capacity(count);
+        for ring in 0..=8 {
+            let mut cells: Vec<IVec2> = ring_cells(cell, ring)
+                .filter(|&c| self.is_free(c))
+                .collect();
+            cells.sort_by_key(|&c| (c - cell).length_squared());
+            for c in cells {
+                if found.len() == count {
+                    return found;
+                }
+                found.push(c);
+            }
+        }
+        found
+    }
+}
+
+/// The cells exactly `ring` steps from `centre` (the square ring round it; `centre` itself for 0).
+fn ring_cells(centre: IVec2, ring: i32) -> impl Iterator<Item = IVec2> {
+    (-ring..=ring).flat_map(move |y| {
+        (-ring..=ring).filter_map(move |x| {
+            (x.abs() == ring || y.abs() == ring).then_some(centre + IVec2::new(x, y))
+        })
+    })
+}
+
+/// Every cell's walking cost to the Main building, for grunts. Rebuilt whenever the
+/// [`NavGrid`] changes.
+#[derive(Resource, Debug, Default)]
+pub(crate) struct FlowField {
+    distance: Vec<u32>,
+    version: Option<u64>,
+}
+
+impl FlowField {
+    /// Costs from every cell to the cells touching `goal`, by Dijkstra's algorithm.
+    fn compute(&mut self, grid: &NavGrid, goal: Footprint) {
+        self.distance.clear();
+        self.distance.resize(grid.blocked.len(), FAR);
+        let mut open = BinaryHeap::new();
+        let ring = Footprint {
+            min: goal.min - IVec2::ONE,
+            max: goal.max + IVec2::ONE,
+        };
+        for cell in ring.cells().filter(|&c| goal.touches(c) && grid.is_free(c)) {
+            if let Some(i) = NavGrid::index(cell) {
+                self.distance[i] = 0;
+                open.push(Reverse((0, i)));
+            }
+        }
+        while let Some(Reverse((cost, i))) = open.pop() {
+            if cost > self.distance[i] {
+                continue;
+            }
+            for (next, step) in grid.steps(NavGrid::cell_at(i)) {
+                let Some(j) = NavGrid::index(next) else {
+                    continue;
+                };
+                let through = cost + step;
+                if through < self.distance[j] {
+                    self.distance[j] = through;
+                    open.push(Reverse((through, j)));
+                }
+            }
+        }
+        self.version = Some(grid.version);
+    }
+
+    fn distance(&self, cell: IVec2) -> u32 {
+        NavGrid::index(cell)
+            .and_then(|i| self.distance.get(i).copied())
+            .unwrap_or(FAR)
+    }
+
+    /// The neighbour of `cell` one step nearer the goal, if any.
+    fn downhill(&self, grid: &NavGrid, cell: IVec2) -> Option<IVec2> {
+        let here = self.distance(cell);
+        let candidates: Vec<(IVec2, u32)> = if grid.is_free(cell) {
+            grid.steps(cell).collect()
+        } else {
+            // Standing on a blocked cell (spawned in a wood, or a farm was laid over it): any
+            // free neighbour will do as a way out.
+            NEIGHBOURS
+                .iter()
+                .map(|&(offset, cost)| (cell + offset, cost))
+                .filter(|&(next, _)| grid.is_free(next))
+                .collect()
+        };
+        candidates
+            .into_iter()
+            .map(|(next, _)| (next, self.distance(next)))
+            .filter(|&(_, distance)| distance < here)
+            .min_by_key(|&(_, distance)| distance)
+            .map(|(next, _)| next)
+    }
+
+    /// Where a grunt standing at `from` should head next: the furthest of the next few cells
+    /// downhill it can walk to in a straight line. `None` when no way leads to the building from
+    /// there (or it is already beside it).
+    pub(crate) fn waypoint(&self, grid: &NavGrid, from: Vec2) -> Option<Vec2> {
+        let mut cell = cell_of(from);
+        let mut ahead = Vec::with_capacity(LOOKAHEAD);
+        while ahead.len() < LOOKAHEAD {
+            let Some(next) = self.downhill(grid, cell) else {
+                break;
+            };
+            ahead.push(next);
+            cell = next;
+            if self.distance(next) == 0 {
+                break;
+            }
+        }
+        let first = *ahead.first()?;
+        let target = ahead
+            .iter()
+            .rev()
+            .map(|&c| cell_centre(c))
+            .find(|&point| grid.clear_line(from, point))
+            .unwrap_or_else(|| cell_centre(first));
+        Some(target)
+    }
+}
+
+/// Rebuilds the [`FlowField`] after anything was placed on or cleared off the map.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Res<T> is a Bevy SystemParam; systems take it by value, not by reference"
+)]
+pub(crate) fn refresh_flow_field(grid: Res<NavGrid>, mut field: ResMut<FlowField>) {
+    if field.version != Some(grid.version()) {
+        field.compute(&grid, building_footprint());
+    }
+}
+
+/// Where a villager's walk ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Goal {
+    /// That cell, or the free cell nearest it.
+    Cell(IVec2),
+    /// Any free cell right beside the footprint: where a villager works a tree, a mine, a farm,
+    /// or drops off at the Main building.
+    Beside(Footprint),
+}
+
+impl Goal {
+    fn reached(self, cell: IVec2) -> bool {
+        match self {
+            Self::Cell(goal) => cell == goal,
+            Self::Beside(footprint) => footprint.touches(cell),
+        }
+    }
+
+    fn estimate_from(self, cell: IVec2) -> u32 {
+        match self {
+            Self::Cell(goal) => octile(goal - cell),
+            Self::Beside(footprint) => footprint.estimate_from(cell).saturating_sub(DIAGONAL),
+        }
+    }
+}
+
+/// A walk from `from` to `goal`, as the ground points to walk through in straight legs, the last
+/// one where it ends. An empty path means `from` is there already. `None` if nothing on the map
+/// can be reached. When the goal is too far to search out, the walk ends as close as it got.
+pub(crate) fn find_path(grid: &NavGrid, from: Vec2, goal: Goal) -> Option<Vec<Vec2>> {
+    let goal = match goal {
+        Goal::Cell(cell) => Goal::Cell(grid.nearest_free(cell, 8)?),
+        beside @ Goal::Beside(_) => beside,
+    };
+    let start = cell_of(from);
+    if goal.reached(start) {
+        return Some(Vec::new());
+    }
+    let mut cost: HashMap<IVec2, u32> = HashMap::from([(start, 0)]);
+    let mut came_from: HashMap<IVec2, IVec2> = HashMap::new();
+    let mut open = BinaryHeap::from([Reverse((
+        goal.estimate_from(start),
+        0_u32,
+        start.to_array(),
+    ))]);
+    let mut closest = (goal.estimate_from(start), start);
+    let mut searched = 0;
+    let mut end = None;
+    while let Some(Reverse((_, so_far, cell))) = open.pop() {
+        let cell = IVec2::from_array(cell);
+        if cost.get(&cell).is_some_and(|&best| so_far > best) {
+            continue;
+        }
+        if goal.reached(cell) {
+            end = Some(cell);
+            break;
+        }
+        searched += 1;
+        if searched > SEARCH_LIMIT {
+            break;
+        }
+        // The start may be blocked (a farm laid over a villager); stepping off it is allowed.
+        for (next, step) in grid.steps(cell).chain(
+            (!grid.is_free(cell))
+                .then(|| NEIGHBOURS.into_iter().map(move |(o, c)| (cell + o, c)))
+                .into_iter()
+                .flatten()
+                .filter(|&(next, _)| grid.is_free(next)),
+        ) {
+            let through = so_far + step;
+            if cost.get(&next).is_some_and(|&best| best <= through) {
+                continue;
+            }
+            cost.insert(next, through);
+            came_from.insert(next, cell);
+            let estimate = goal.estimate_from(next);
+            if estimate < closest.0 {
+                closest = (estimate, next);
+            }
+            open.push(Reverse((through + estimate, through, next.to_array())));
+        }
+    }
+    let end = end.unwrap_or(closest.1);
+    if end == start {
+        return None;
+    }
+    let mut cells = vec![end];
+    let mut at = end;
+    while let Some(&previous) = came_from.get(&at) {
+        if previous == start {
+            break;
+        }
+        cells.push(previous);
+        at = previous;
+    }
+    cells.reverse();
+    Some(pull_tight(grid, from, &cells))
+}
+
+/// Straightens a cell-by-cell path into legs: from each corner, walk to the furthest cell still
+/// in a clear straight line.
+fn pull_tight(grid: &NavGrid, from: Vec2, cells: &[IVec2]) -> Vec<Vec2> {
+    let mut legs = Vec::new();
+    let mut anchor = from;
+    let mut next = 0;
+    while next < cells.len() {
+        let mut reach = next;
+        for (i, &cell) in cells.iter().enumerate().skip(next + 1) {
+            let point = cell_centre(cell);
+            if anchor.distance(point) > MAX_LEG_M || !grid.clear_line(anchor, point) {
+                break;
+            }
+            reach = i;
+        }
+        anchor = cell_centre(cells[reach]);
+        legs.push(anchor);
+        next = reach + 1;
+    }
+    legs
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::prelude::*;
+
+    use super::{
+        FlowField, Footprint, Goal, MAP_CELLS, NavGrid, building_footprint, cell_centre, cell_of,
+        find_path, rotate,
+    };
+    use crate::iso::square_distance;
+    use crate::run::BUILDING_FOOTPRINT_HALF_M;
+
+    fn grid_with_building() -> NavGrid {
+        let mut grid = NavGrid::default();
+        grid.block(building_footprint());
+        grid
+    }
+
+    fn walk_flow(field: &FlowField, grid: &NavGrid, mut at: Vec2) -> Vec2 {
+        for _ in 0..400 {
+            let Some(next) = field.waypoint(grid, at) else {
+                break;
+            };
+            at = next;
+        }
+        at
+    }
+
+    #[test]
+    fn a_cell_centre_lies_in_its_own_cell() {
+        for cell in [IVec2::ZERO, IVec2::new(191, 192), IVec2::new(383, 7)] {
+            assert_eq!(cell_of(cell_centre(cell)), cell);
+        }
+        assert_eq!(cell_of(Vec2::ZERO), IVec2::splat(MAP_CELLS / 2));
+    }
+
+    #[test]
+    fn rotating_twice_gives_back_the_point() {
+        let point = Vec2::new(3.0, -7.5);
+        assert!(rotate(rotate(point)).distance(point) < 1e-5);
+    }
+
+    #[test]
+    fn the_building_covers_the_cells_under_its_base() {
+        let base = building_footprint();
+        for cell in base.cells() {
+            let centre = square_distance(cell_centre(cell));
+            assert!(centre < BUILDING_FOOTPRINT_HALF_M + 0.5, "{cell}");
+        }
+        assert_eq!(base.max - base.min, IVec2::splat(5));
+        assert!(base.centre().length() < 1e-4);
+    }
+
+    #[test]
+    fn touching_means_beside_but_not_on() {
+        let tree = Footprint::cell(IVec2::new(10, 10));
+        assert!(tree.touches(IVec2::new(11, 11)));
+        assert!(tree.touches(IVec2::new(9, 10)));
+        assert!(!tree.touches(IVec2::new(10, 10)));
+        assert!(!tree.touches(IVec2::new(12, 10)));
+    }
+
+    #[test]
+    fn grunts_follow_the_flow_to_the_building_round_a_wall() {
+        let mut grid = grid_with_building();
+        // A wall across the straight way in from +X, open at both ends.
+        let wall = Footprint {
+            min: IVec2::new(210, 170),
+            max: IVec2::new(211, 214),
+        };
+        grid.block(wall);
+        let mut field = FlowField::default();
+        field.compute(&grid, building_footprint());
+
+        let start = cell_centre(IVec2::new(230, 192));
+        let end = walk_flow(&field, &grid, start);
+        assert!(building_footprint().touches(cell_of(end)), "ended at {end}");
+    }
+
+    #[test]
+    fn grunts_head_straight_across_open_ground() {
+        let grid = grid_with_building();
+        let mut field = FlowField::default();
+        field.compute(&grid, building_footprint());
+
+        let from = Vec2::new(-40.0, 10.0);
+        let next = field.waypoint(&grid, from).expect("open ground leads in");
+        assert!(next.distance(from) > 4.0, "looked ahead to {next}");
+        assert!(next.length() < from.length());
+    }
+
+    #[test]
+    fn walled_in_ground_has_no_flow() {
+        let mut grid = grid_with_building();
+        let pen = Footprint {
+            min: IVec2::new(300, 300),
+            max: IVec2::new(304, 304),
+        };
+        for cell in pen
+            .cells()
+            .filter(|&c| c.x == 300 || c.x == 304 || c.y == 300 || c.y == 304)
+        {
+            grid.block(Footprint::cell(cell));
+        }
+        let mut field = FlowField::default();
+        field.compute(&grid, building_footprint());
+        assert_eq!(
+            field.waypoint(&grid, cell_centre(IVec2::new(302, 302))),
+            None
+        );
+    }
+
+    #[test]
+    fn a_villager_walks_round_a_wood_to_the_tree_behind_it() {
+        let mut grid = grid_with_building();
+        let wood = Footprint {
+            min: IVec2::new(200, 185),
+            max: IVec2::new(204, 199),
+        };
+        grid.block(wood);
+        let tree = Footprint::cell(IVec2::new(208, 192));
+        grid.block(tree);
+        let from = cell_centre(IVec2::new(198, 192));
+
+        let path = find_path(&grid, from, Goal::Beside(tree)).expect("the tree can be reached");
+        let end = *path.last().expect("a walk");
+        assert!(tree.touches(cell_of(end)));
+        let mut at = from;
+        for &leg in &path {
+            assert!(
+                grid.clear_line(at, leg),
+                "leg {at} -> {leg} crosses the wood"
+            );
+            at = leg;
+        }
+    }
+
+    #[test]
+    fn standing_beside_the_goal_needs_no_walk() {
+        let grid = grid_with_building();
+        let beside = cell_centre(building_footprint().max + IVec2::ONE);
+        assert_eq!(
+            find_path(&grid, beside, Goal::Beside(building_footprint())),
+            Some(Vec::new())
+        );
+    }
+
+    #[test]
+    fn a_walk_to_a_blocked_cell_ends_next_to_it() {
+        let mut grid = grid_with_building();
+        let rock = IVec2::new(220, 220);
+        grid.block(Footprint::cell(rock));
+        let path =
+            find_path(&grid, Vec2::ZERO + Vec2::new(0.0, 6.0), Goal::Cell(rock)).expect("a walk");
+        let end = cell_of(*path.last().expect("a leg"));
+        assert!(Footprint::cell(rock).touches(end));
+    }
+
+    #[test]
+    fn a_group_spreads_over_different_cells() {
+        let grid = grid_with_building();
+        let cells = grid.free_cells_around(IVec2::new(250, 250), 5);
+        assert_eq!(cells.len(), 5);
+        assert_eq!(cells.first(), Some(&IVec2::new(250, 250)));
+        for (i, a) in cells.iter().enumerate() {
+            assert!(cells.iter().skip(i + 1).all(|b| a != b));
+        }
+    }
+
+    #[test]
+    fn unblocking_frees_the_cells_and_moves_the_version_on() {
+        let mut grid = NavGrid::default();
+        let farm = Footprint::square(IVec2::new(50, 50), 3);
+        grid.block(farm);
+        let blocked = grid.version();
+        assert!(!grid.fits(farm));
+        grid.unblock(farm);
+        assert!(grid.fits(farm));
+        assert_ne!(grid.version(), blocked);
+    }
+}

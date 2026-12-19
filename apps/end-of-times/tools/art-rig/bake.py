@@ -22,7 +22,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 APP_DIR = HERE.parent.parent
 CACHE = HERE / ".cache"
-ASSETS = ("ground", "main_building", "grunt")
+ASSETS = ("ground", "main_building", "grunt", "villager", "trees", "ores", "farm")
 
 sys.dont_write_bytecode = True  # keep __pycache__ out of the repo
 sys.path.insert(0, str(HERE))

@@ -1,9 +1,14 @@
 //! Isometric pixel-art base-building survival game with run-based incremental meta-progression
 
 mod camera;
+mod control;
+mod economy;
 mod hud;
 mod iso;
+mod map;
 mod menu;
+mod nav;
+mod palette;
 mod run;
 mod save;
 mod world;
@@ -12,6 +17,7 @@ use anyhow::{Result, anyhow};
 use bevy::log::LogPlugin;
 use bevy::prelude::*;
 use camera::CameraPlugin;
+use control::ControlPlugin;
 use hud::HudPlugin;
 use menu::MenuPlugin;
 use run::{GameSave, RunPlugin};
@@ -56,7 +62,13 @@ pub fn run() -> Result<()> {
     );
     configure(&mut app);
     app.insert_resource(GameSave(save_data));
-    app.add_plugins((MenuPlugin, WorldPlugin, HudPlugin, CameraPlugin));
+    app.add_plugins((
+        MenuPlugin,
+        WorldPlugin,
+        HudPlugin,
+        CameraPlugin,
+        ControlPlugin,
+    ));
     match app.run() {
         AppExit::Success => Ok(()),
         AppExit::Error(code) => Err(anyhow!("app exited with code {code}")),
