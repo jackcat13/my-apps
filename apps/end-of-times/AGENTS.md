@@ -35,11 +35,17 @@ Isometric pixel-art base-building survival game with run-based incremental meta-
   - `iso.rs`: the projection the art is baked with. Gameplay positions are `GroundPosition`s in
     metres on the ground, and `place_on_screen` derives each `Transform` from them (y-sorted by
     depth).
-  - `world.rs`: loads the baked sheets and manifests, dresses gameplay entities with sprites
-    (`Added<MainBuilding>`, `Added<Enemy>`), and picks, faces and advances their clips. It also
-    draws the tiled ground.
-  - `hud.rs` (run clock, nearest-enemy marker, FPS counter, Main building health tooltip), `camera.rs`
-    (panning, clamped to the spawn ring), `menu.rs`, and `save.rs`.
+  - `world.rs`: loads the baked sheets and manifests, dresses entities with sprites
+    (`Added<MainBuilding>`, `Added<Enemy>`, and the menu's `Added<Lurker>` and `Added<TorchIcon>`),
+    and picks, faces and advances their clips, on sprites and UI images alike. It also draws the
+    tiled ground, once at startup: the menu and every run stand on it. It runs in every state, so
+    a new marker only needs spawning to be drawn.
+  - `menu.rs`: the main menu is a live scene, not a picture. It spawns the run's own Main building
+    (`run::main_building`) and idling grunts, frames them at a whole-number zoom, and lays the
+    column out on a 2 px grid, using `UiScale` to match the scene's pixels.
+  - `hud.rs` (run clock, nearest-enemy marker, FPS counter, Main building health tooltip),
+    `camera.rs` (panning, clamped to the spawn ring, and the reset to 1:1 over the building
+    when a run starts), and `save.rs`.
 
 <!-- Main modules and how data flows between them. Keep it short. -->
 
@@ -85,13 +91,17 @@ draws it, and `tools/art-rig/README.md` for the commands.
 
 ## Illustrations (Nano Banana Pro)
 
-Illustrations that are never drawn in the game world (today only
-`assets/images/generated/main_menu_background.png`, loaded by `menu.rs`) are produced **manually
-with Nano Banana Pro** (Google's Gemini image model), not by a script. An earlier local pipeline
+Illustrations that are never drawn in the game world are produced **manually with Nano Banana
+Pro** (Google's Gemini image model), not by a script. An earlier local pipeline
 (Stable Diffusion XL + a pixel-art LoRA through `diffusers`) was dropped: it faked pixel art by
 pixelating blurry diffusion output. See git history on this file if it is ever worth revisiting.
 Image generation is not used for in-game sprites: it cannot hold a creature's proportions across
 8 directions and 28 frames, and its colours never land on the palette.
+
+No code draws an illustration today. The main menu used to show
+`assets/images/generated/main_menu_background.png` behind its buttons; next to the baked sprites
+it looked like a different game, so the menu now stages its scene from the sprites themselves
+(`menu.rs`). The image stays as the first approved art reference (`docs/design.md`).
 
 - **Where:** the Gemini app (gemini.google.com, or its desktop/mobile app), Nano Banana Pro
   image generation, under a **Google AI Pro or Ultra subscription** (flat monthly fee).
@@ -122,8 +132,9 @@ Image generation is not used for in-game sprites: it cannot hold a creature's pr
   kept alongside the font as the OFL requires. Not generated like the image assets above since
   a pixel *font* with full glyph coverage isn't something the image-generation process above
   reliably produces; an existing open, permissively-licensed one was reused instead.
-  Because the font is dense/blocky per pixel, UI text using it runs noticeably smaller than
-  the same text would in a normal font (e.g. the title is 32px, button labels 14px).
+  Its glyphs sit on an 8 px grid, so use it only at multiples of 8 px or its pixels come out
+  uneven. The menu draws text at 16 px (two screen pixels per font pixel, the menu's grid) and
+  its title at 48 px.
 
 ## Verification
 
@@ -147,6 +158,12 @@ confirmation is actually needed, ask the user to run it and report back.
   out of a small tile.
 - Sprites are drawn with nearest sampling (`ImagePlugin::default_nearest()` in `lib.rs`). Baked
   PNGs already hold exact palette colours, so any filtering or mipmapping would blur them.
+- UI colours come from the art's palette (`tools/art-rig/palette.hex`) as exact `srgb_u8`
+  constants; a `menu.rs` test checks each one is on it. Mixing in off-palette colours is what made
+  the old menu look apart from the sprites.
+- The menu sets `UiScale` and zooms the camera, and both outlast it unless something undoes
+  them: `menu.rs` resets `UiScale` when the menu closes, and `camera.rs` resets the camera when
+  a run starts. A new screen that changes either must do the same.
 - Nothing Nano-Banana-Pro-specific has been learned yet. Add findings here as the illustration
   process above gets used for real (prompt phrasings that work, where it needs re-rolls, etc.).
 <!-- Things learned while working on this app. If one turns out to be general, propose moving it to docs/. -->

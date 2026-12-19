@@ -38,9 +38,15 @@ pub(crate) fn place_on_screen(
     mut placed: Query<(&GroundPosition, &mut Transform), Changed<GroundPosition>>,
 ) {
     for (ground, mut transform) in &mut placed {
-        let screen = to_screen(ground.0);
-        transform.translation = screen.extend(depth(screen.y));
+        transform.translation = screen_translation(ground.0);
     }
+}
+
+/// Where something standing at `ground` (`x` = `u`, `y` = `v`, in metres) is drawn, at its
+/// depth. For things that never move, which can be placed once without [`place_on_screen`].
+pub(crate) fn screen_translation(ground: Vec2) -> Vec3 {
+    let screen = to_screen(ground);
+    screen.extend(depth(screen.y))
 }
 
 /// Where a ground point (`x` = `u`, `y` = `v`, in metres) is drawn.
