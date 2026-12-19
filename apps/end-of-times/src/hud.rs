@@ -12,7 +12,7 @@ use bevy::prelude::*;
 use bevy::text::{FontSize, FontSmoothing};
 use bevy::window::{PrimaryWindow, Window};
 
-use crate::iso::{GroundPosition, PX_PER_M_ACROSS, PX_PER_M_DEEP, PX_PER_M_UP};
+use crate::iso::{GroundPosition, Silhouette};
 use crate::run::{
     AppState, BUILDING_FOOTPRINT_HALF_M, BUILDING_MAX_HEALTH, Enemy, Health, MainBuilding,
 };
@@ -392,18 +392,17 @@ fn update_building_hp_tooltip(
 const BUILDING_HOVER_HEIGHT_M: f32 = 5.5;
 
 /// Whether `offset`, in screen pixels from the building's centre (+y up), falls on the building
-/// as drawn: its square base is a diamond on screen, and the hover target is that diamond swept
-/// straight up by [`BUILDING_HOVER_HEIGHT_M`].
+/// as drawn (see [`BUILDING_SILHOUETTE`]).
 fn is_over_building(offset: Vec2) -> bool {
-    // The diamond's half-height at this column: `run::BUILDING_FOOTPRINT_HALF_M` is half a side
-    // of the square base, so its corners sit √2 times that out along the screen's axes.
-    let half_height = PX_PER_M_DEEP
-        * (core::f32::consts::SQRT_2 * BUILDING_FOOTPRINT_HALF_M
-            - offset.x.abs() / PX_PER_M_ACROSS);
-    half_height >= 0.0
-        && offset.y >= -half_height
-        && offset.y <= BUILDING_HOVER_HEIGHT_M * PX_PER_M_UP + half_height
+    BUILDING_SILHOUETTE.covers(offset)
 }
+
+/// The building as drawn: its square base swept straight up by [`BUILDING_HOVER_HEIGHT_M`].
+/// `pub(crate)` so `control.rs` picks the building by the same shape the tooltip hovers.
+pub(crate) const BUILDING_SILHOUETTE: Silhouette = Silhouette {
+    half_m: BUILDING_FOOTPRINT_HALF_M,
+    height_m: BUILDING_HOVER_HEIGHT_M,
+};
 
 /// Clamps `point` to the rectangle `[margin, size.x - margin] x [margin, size.y - margin]`,
 /// moving it straight back toward `center` along the line between them — used so the enemy

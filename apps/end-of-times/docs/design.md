@@ -240,6 +240,12 @@ save data and a small upgrade screen before anything is playable at all.
 - **Resource identity (Q13):** Two resources: **Dark essence**, harvested from fallen monsters
   and used to fuel upgrades/the tech tree, and **Timber/Stone**, gathered materials used for
   building — deliberately tying combat (killing monsters) directly into the economy loop.
+- **Gathering slice (later request):** the building materials became Food, Wood, Stone, Coal,
+  Copper, Iron and Gold. A run starts with three villagers by the Main building and 200 food /
+  150 wood. Villagers are controlled AoE2-style with the mouse, carry 10 at a time back to the
+  Main building, and path round solid trees, ore heaps and farms (A*); grunts ignore villagers.
+  Trees and ores run out; farms (60 wood) never do. The Main building trains villagers (50 food,
+  20 s). The map is generated per run from a logged seed with Perlin noise.
 
 ## Verified facts
 

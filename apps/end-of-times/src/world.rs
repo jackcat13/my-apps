@@ -1,6 +1,6 @@
 //! Dresses the game in its baked art: the tiled ground, the Main building with its firelit ground
-//! layer and burning torches, and the grunts' animated sprite sheet, in the run and in the main
-//! menu's scene alike (`menu.rs` spawns the same markers the run does). Every image here is
+//! layer and burning torches, the grunts' and villagers' animated sprite sheets, and the still
+//! trees, ore heaps and farms, in the run and in the main menu's scene alike (`menu.rs` spawns the same markers the run does). Every image here is
 //! rendered by `tools/art-rig/bake.py` (see `docs/asset-pipeline.md`), which writes a RON manifest
 //! next to it; the manifests are compiled in, so a sheet's layout can never drift from the code
 //! that plays it without a test failing.
@@ -21,8 +21,11 @@ use bevy::prelude::*;
 use bevy::sprite::Anchor;
 use serde::Deserialize;
 
+use crate::economy::{Activity, Facing, Farm, ResourceKind, ResourceNode, Route, Villager};
 use crate::iso::{GroundPosition, to_screen};
+use crate::map::SplitMix64;
 use crate::menu::{Lurker, TorchIcon};
+use crate::nav::cell_of;
 use crate::run::{Enemy, Fallen, MainBuilding, Striking};
 
 const GROUND_IMAGE: &str = "images/world/ground.png";
@@ -52,6 +55,23 @@ const DIRECTIONS: usize = 8;
 /// How long a fallen grunt takes to fade out at the end of its `run::FALLEN_LIFETIME`.
 const FALLEN_FADE: Duration = Duration::from_millis(1500);
 
+const VILLAGER_IMAGE: &str = "images/units/villager.png";
+const VILLAGER_MANIFEST: &str = include_str!("../assets/images/units/villager.atlas.ron");
+
+const TREES_IMAGE: &str = "images/world/trees.png";
+const TREES_MANIFEST: &str = include_str!("../assets/images/world/trees.atlas.ron");
+/// The tree sheet's variants, each listed once per tenth of the forest it makes up: mostly
+/// living oaks and pines, the odd dead snag.
+const TREE_MIX: [&str; 10] = [
+    "oak_a", "oak_a", "oak_a", "oak_b", "oak_b", "oak_b", "pine", "pine", "pine", "snag",
+];
+
+const ORES_IMAGE: &str = "images/world/ores.png";
+const ORES_MANIFEST: &str = include_str!("../assets/images/world/ores.atlas.ron");
+
+const FARM_IMAGE: &str = "images/world/farm.png";
+const FARM_MANIFEST: &str = include_str!("../assets/images/world/farm.atlas.ron");
+
 /// Draws the ground and dresses entities in their art, whichever screen spawned them. See the
 /// module doc comment for why this is separate from [`crate::run::RunPlugin`].
 #[derive(Debug, Default)]
@@ -67,8 +87,13 @@ impl Plugin for WorldPlugin {
                     dress_grunts,
                     dress_lurkers,
                     dress_torch_icons,
+                    dress_villagers,
+                    dress_resource_nodes,
+                    dress_farms,
                     pick_grunt_clips,
                     face_grunts,
+                    pick_villager_clips,
+                    show_farm_progress,
                     advance_clips,
                     fade_fallen,
                 )
@@ -152,6 +177,11 @@ impl SheetManifest {
             fps: manifest.fps,
             looping: manifest.looping,
         })
+    }
+
+    /// The frame a still, one-direction sheet shows for `name`: its clip's first.
+    fn still(&self, sheet: &'static str, name: &'static str) -> Result<usize, ArtError> {
+        Ok(self.clip(sheet, name)?.start)
     }
 }
 
@@ -259,6 +289,78 @@ struct Art {
     walk: Clip,
     attack: Clip,
     death: Clip,
+    villager: Sheet,
+    villager_clips: VillagerClips,
+    trees: Sheet,
+    /// The tree sheet's frame for each of [`TREE_MIX`].
+    tree_mix: [usize; TREE_MIX.len()],
+    ores: Sheet,
+    ore_frames: OreFrames,
+    farm: Sheet,
+    farm_site: usize,
+    farm_field: usize,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct VillagerClips {
+    idle: Clip,
+    walk: Clip,
+    work: Clip,
+    carry: Clip,
+}
+
+impl VillagerClips {
+    fn load(manifest: &SheetManifest) -> Result<Self, ArtError> {
+        Ok(Self {
+            idle: manifest.clip("villager", "idle")?,
+            walk: manifest.clip("villager", "walk")?,
+            work: manifest.clip("villager", "work")?,
+            carry: manifest.clip("villager", "carry")?,
+        })
+    }
+
+    const fn for_activity(self, activity: Activity) -> Clip {
+        match activity {
+            Activity::Idle => self.idle,
+            Activity::Walk => self.walk,
+            Activity::Work => self.work,
+            Activity::Carry => self.carry,
+        }
+    }
+}
+
+/// The ore sheet's frame for each kind an ore node holds.
+#[derive(Debug, Clone, Copy)]
+struct OreFrames {
+    stone: usize,
+    coal: usize,
+    copper: usize,
+    iron: usize,
+    gold: usize,
+}
+
+impl OreFrames {
+    fn load(manifest: &SheetManifest) -> Result<Self, ArtError> {
+        Ok(Self {
+            stone: manifest.still("ores", "stone")?,
+            coal: manifest.still("ores", "coal")?,
+            copper: manifest.still("ores", "copper")?,
+            iron: manifest.still("ores", "iron")?,
+            gold: manifest.still("ores", "gold")?,
+        })
+    }
+
+    /// `None` for what no ore node holds: food grows on farms, wood on trees.
+    const fn frame(self, kind: ResourceKind) -> Option<usize> {
+        match kind {
+            ResourceKind::Stone => Some(self.stone),
+            ResourceKind::Coal => Some(self.coal),
+            ResourceKind::Copper => Some(self.copper),
+            ResourceKind::Iron => Some(self.iron),
+            ResourceKind::Gold => Some(self.gold),
+            ResourceKind::Food | ResourceKind::Wood => None,
+        }
+    }
 }
 
 #[expect(
@@ -273,6 +375,14 @@ fn load_art(
     let building: BuildingManifest = ron::from_str(BUILDING_MANIFEST)?;
     let flame: SheetManifest = ron::from_str(FLAME_MANIFEST)?;
     let grunt: SheetManifest = ron::from_str(GRUNT_MANIFEST)?;
+    let villager: SheetManifest = ron::from_str(VILLAGER_MANIFEST)?;
+    let trees: SheetManifest = ron::from_str(TREES_MANIFEST)?;
+    let ores: SheetManifest = ron::from_str(ORES_MANIFEST)?;
+    let farm: SheetManifest = ron::from_str(FARM_MANIFEST)?;
+    let mut tree_mix = [0; TREE_MIX.len()];
+    for (frame, name) in tree_mix.iter_mut().zip(TREE_MIX) {
+        *frame = trees.still("trees", name)?;
+    }
 
     #[expect(
         clippy::cast_precision_loss,
@@ -305,6 +415,15 @@ fn load_art(
         attack: grunt.clip("grunt", "attack")?,
         death: grunt.clip("grunt", "death")?,
         grunt: Sheet::load(&grunt, GRUNT_IMAGE, &asset_server, &mut layouts),
+        villager_clips: VillagerClips::load(&villager)?,
+        villager: Sheet::load(&villager, VILLAGER_IMAGE, &asset_server, &mut layouts),
+        tree_mix,
+        trees: Sheet::load(&trees, TREES_IMAGE, &asset_server, &mut layouts),
+        ore_frames: OreFrames::load(&ores)?,
+        ores: Sheet::load(&ores, ORES_IMAGE, &asset_server, &mut layouts),
+        farm_site: farm.still("farm", "site")?,
+        farm_field: farm.still("farm", "field")?,
+        farm: Sheet::load(&farm, FARM_IMAGE, &asset_server, &mut layouts),
     });
     Ok(())
 }
@@ -319,7 +438,7 @@ fn ground_size() -> Vec2 {
 }
 
 /// One `Sprite` repeating the ground tile ([`SpriteImageMode::Tiled`]) rather than one entity
-/// per tile. Bevy still cuts it into one quad per tile, about two hundred at this size, which
+/// per tile. Bevy still cuts it into one quad per tile, about five hundred at this size, which
 /// is cheap. Spawned once and kept: the menu's scene and every run stand on it.
 #[expect(
     clippy::needless_pass_by_value,
@@ -496,6 +615,119 @@ fn dress_torch_icons(
     }
 }
 
+/// Each villager starts idling, facing the way it was spawned facing. They start on different
+/// frames so a crowd doesn't sway in step.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Res<T> is a Bevy SystemParam; systems take it by value, not by reference"
+)]
+fn dress_villagers(
+    mut commands: Commands,
+    art: Res<Art>,
+    villagers: Query<(Entity, &Facing), Added<Villager>>,
+) {
+    let idle = art.villager_clips.idle;
+    for (i, (villager, facing)) in villagers.iter().enumerate() {
+        let mut player = ClipPlayer::new(idle, art.villager.columns, facing_row_of(facing.0));
+        player.frame = i % idle.frames;
+        commands.entity(villager).insert((
+            art.villager.sprite(player.atlas_index()),
+            art.villager.anchor,
+            player,
+        ));
+    }
+}
+
+/// A tree, picked from [`TREE_MIX`] by where it stands so a forest looks the same every time it
+/// is drawn, or the ore heap for what the node holds.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Res<T> is a Bevy SystemParam; systems take it by value, not by reference"
+)]
+fn dress_resource_nodes(
+    mut commands: Commands,
+    art: Res<Art>,
+    nodes: Query<(Entity, &ResourceNode, &GroundPosition), Added<ResourceNode>>,
+) {
+    for (node, resource, position) in &nodes {
+        let (sheet, frame) = if resource.kind == ResourceKind::Wood {
+            let frame = art.tree_mix.get(tree_pick(position.0)).copied();
+            (&art.trees, frame)
+        } else {
+            (&art.ores, art.ore_frames.frame(resource.kind))
+        };
+        let Some(frame) = frame else {
+            warn!("no art for a {} node", resource.kind.name());
+            continue;
+        };
+        commands
+            .entity(node)
+            .insert((sheet.sprite(frame), sheet.anchor));
+    }
+}
+
+/// Which of [`TREE_MIX`] grows at `ground`: the same for the same cell, scattered across a forest.
+fn tree_pick(ground: Vec2) -> usize {
+    let cell = cell_of(ground);
+    let key = u64::from(cell.x.cast_unsigned()) << 32 | u64::from(cell.y.cast_unsigned());
+    let roll = SplitMix64::new(key).next_u64() % TREE_MIX.len() as u64;
+    usize::try_from(roll).unwrap_or(0)
+}
+
+/// A farm shows its staked-out site until it is built, then its field.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Res<T> is a Bevy SystemParam; systems take it by value, not by reference"
+)]
+fn dress_farms(mut commands: Commands, art: Res<Art>, farms: Query<(Entity, &Farm), Added<Farm>>) {
+    for (entity, farm) in &farms {
+        commands
+            .entity(entity)
+            .insert((art.farm.sprite(farm_frame(&art, *farm)), art.farm.anchor));
+    }
+}
+
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Res<T> is a Bevy SystemParam; systems take it by value, not by reference"
+)]
+fn show_farm_progress(art: Res<Art>, mut farms: Query<(&Farm, &mut Sprite), Changed<Farm>>) {
+    for (farm, sprite) in &mut farms {
+        show_frame(
+            sprite.map_unchanged(|sprite| &mut sprite.texture_atlas),
+            farm_frame(&art, *farm),
+        );
+    }
+}
+
+fn farm_frame(art: &Art, farm: Farm) -> usize {
+    if farm.is_built() {
+        art.farm_field
+    } else {
+        art.farm_site
+    }
+}
+
+/// Idles, walks, swings its pick or lugs its sack, facing the way it last moved or worked.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Res<T> is a Bevy SystemParam; systems take it by value, not by reference"
+)]
+fn pick_villager_clips(
+    art: Res<Art>,
+    mut villagers: Query<(&Villager, &Route, &Facing, &mut ClipPlayer)>,
+) {
+    for (villager, route, facing, mut player) in &mut villagers {
+        player.play(art.villager_clips.for_activity(villager.activity(route)));
+        player.row = facing_row_of(facing.0);
+    }
+}
+
+/// The sheet row for a unit facing the ground direction `facing`.
+fn facing_row_of(facing: Vec2) -> usize {
+    direction_sector(to_screen(facing))
+}
+
 /// Walks while it walks, strikes while it strikes, and dies once it has fallen.
 #[expect(
     clippy::needless_pass_by_value,
@@ -533,7 +765,7 @@ fn face_grunts(mut grunts: Query<(&GroundPosition, &mut ClipPlayer), With<Enemy>
 
 /// The sheet row facing a grunt standing at `ground` toward the building's centre.
 fn facing_row(ground: Vec2) -> usize {
-    direction_sector(to_screen(-ground))
+    facing_row_of(-ground)
 }
 
 /// Buckets a screen direction into one of 8 compass sectors, 45 degrees wide and centred on the
@@ -592,12 +824,15 @@ mod tests {
     use bevy::prelude::*;
 
     use super::{
-        BUILDING_MANIFEST, BuildingManifest, ClipPlayer, DIRECTIONS, FALLEN_FADE, FLAME_MANIFEST,
-        GROUND_TILE_PX, GROUND_VIEW_MARGIN_PX, GRUNT_MANIFEST, SheetManifest, anchor,
-        direction_sector, ground_size,
+        BUILDING_MANIFEST, BuildingManifest, ClipPlayer, DIRECTIONS, FALLEN_FADE, FARM_MANIFEST,
+        FLAME_MANIFEST, GROUND_TILE_PX, GROUND_VIEW_MARGIN_PX, GRUNT_MANIFEST, ORES_MANIFEST,
+        OreFrames, SheetManifest, TREE_MIX, TREES_MANIFEST, VILLAGER_MANIFEST, VillagerClips,
+        anchor, direction_sector, ground_size, tree_pick,
     };
     use crate::camera::CAMERA_PAN_LIMIT;
+    use crate::economy::{ResourceKind, VILLAGER_WALK_SPEED_M};
     use crate::menu::TORCH_ICON_SIZE;
+    use crate::nav::cell_centre;
     use crate::run::{ENEMY_STRIKE_TIME, FALLEN_LIFETIME};
 
     fn sheet(manifest: &str) -> SheetManifest {
@@ -628,6 +863,58 @@ mod tests {
         let building: BuildingManifest =
             ron::from_str(BUILDING_MANIFEST).expect("the baked building manifest parses");
         assert_eq!(building.torches.len(), 2);
+
+        let villager = sheet(VILLAGER_MANIFEST);
+        assert_eq!(usize::try_from(villager.directions), Ok(DIRECTIONS));
+        assert!(VillagerClips::load(&villager).is_ok());
+        let trees = sheet(TREES_MANIFEST);
+        for name in TREE_MIX {
+            assert!(trees.still("trees", name).is_ok(), "tree {name}");
+        }
+        let ores = OreFrames::load(&sheet(ORES_MANIFEST)).expect("every ore has a heap");
+        for kind in ResourceKind::ALL {
+            let gathered_elsewhere = matches!(kind, ResourceKind::Food | ResourceKind::Wood);
+            assert_eq!(ores.frame(kind).is_none(), gathered_elsewhere, "{kind:?}");
+        }
+        let farm = sheet(FARM_MANIFEST);
+        assert!(farm.still("farm", "site").is_ok());
+        assert!(farm.still("farm", "field").is_ok());
+        for still in [&trees, &farm, &sheet(ORES_MANIFEST)] {
+            assert_eq!(still.directions, 1, "props are baked facing one way");
+        }
+    }
+
+    /// The villager's walk is baked at 1.5 m/s over one 0.8 s stride cycle
+    /// (`tools/art-rig/eot/assets/villager.py`); walking any faster or slower slides its feet.
+    #[test]
+    fn a_villager_walks_at_the_pace_its_stride_was_baked_for() {
+        let walk = sheet(VILLAGER_MANIFEST)
+            .clip("villager", "walk")
+            .expect("the villager has a walk clip");
+        assert_eq!(walk.duration(), Duration::from_millis(800));
+        assert!((VILLAGER_WALK_SPEED_M - 1.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_tree_looks_the_same_wherever_its_cell_is_measured_from() {
+        let cell = IVec2::new(40, 211);
+        let centre = cell_centre(cell);
+        let pick = tree_pick(centre);
+        assert!(pick < TREE_MIX.len());
+        assert_eq!(tree_pick(centre + Vec2::new(0.2, -0.2)), pick);
+    }
+
+    #[test]
+    fn a_forest_mixes_every_kind_of_tree() {
+        let mut seen = [false; TREE_MIX.len()];
+        for x in 0..20 {
+            for y in 0..20 {
+                if let Some(slot) = seen.get_mut(tree_pick(cell_centre(IVec2::new(x, y)))) {
+                    *slot = true;
+                }
+            }
+        }
+        assert!(seen.iter().all(|&seen| seen), "{seen:?}");
     }
 
     #[test]
@@ -674,6 +961,33 @@ mod tests {
             png_size(include_bytes!("../assets/images/world/ground.png")).as_vec2(),
             GROUND_TILE_PX
         );
+        for (png, manifest) in [
+            (
+                &include_bytes!("../assets/images/units/villager.png")[..],
+                VILLAGER_MANIFEST,
+            ),
+            (
+                &include_bytes!("../assets/images/world/trees.png")[..],
+                TREES_MANIFEST,
+            ),
+            (
+                &include_bytes!("../assets/images/world/ores.png")[..],
+                ORES_MANIFEST,
+            ),
+            (
+                &include_bytes!("../assets/images/world/farm.png")[..],
+                FARM_MANIFEST,
+            ),
+        ] {
+            let manifest = sheet(manifest);
+            assert_eq!(
+                png_size(png),
+                UVec2::new(
+                    manifest.frame_width * manifest.columns(),
+                    manifest.frame_height * manifest.directions
+                )
+            );
+        }
     }
 
     #[test]

@@ -1,0 +1,910 @@
+//! Commanding the village with the mouse, the way real-time strategy games do: left-click a
+//! villager (or drag a box round several) to select them, right-click a tree, an ore node or a
+//! farm to set them gathering there, or the ground to send them there. Select the Main building
+//! to train villagers; with villagers selected, the farm button lays out a farm for them to build.
+//! Also the stock readout down the left of the screen.
+//!
+//! Gameplay stays in `economy.rs`: this module only turns clicks into its messages ([`Order`],
+//! [`TrainVillager`], [`PlaceFarm`]). It reads the cursor through a real `Window` and `Camera`
+//! and loads the pixel font, so like `hud.rs` it is never added under `MinimalPlugins`; what it
+//! decides is in plain functions the tests call directly.
+//!
+//! Hotkeys: `H` selects the Main building, `V` trains a villager there, `F` starts laying out a
+//! farm, `Esc` cancels the farm or clears the selection, and `Shift` adds to the selection or keeps
+//! laying out farms.
+
+use bevy::ecs::system::SystemParam;
+use bevy::picking::hover::Hovered;
+use bevy::prelude::*;
+use bevy::ui::{InteractionDisabled, Pressed};
+use bevy::ui_widgets::{Activate, Button};
+use bevy::window::PrimaryWindow;
+
+use crate::economy::{
+    FARM_CELLS, FARM_COST, Farm, MAX_TRAINING_QUEUE, Order, PlaceFarm, ResourceKind, ResourceNode,
+    Stock, Target, TrainVillager, Training, VILLAGER_COST, Villager, farm_fits,
+};
+use crate::hud::BUILDING_SILHOUETTE;
+use crate::iso::{GroundPosition, Silhouette, to_ground, to_screen};
+use crate::menu::{
+    BUTTON_BEVEL, BUTTON_GAP, BUTTON_OUTLINE, BUTTON_PADDING, BUTTON_SIZE, ButtonState, PIXEL_FONT,
+    UI_PX, text,
+};
+use crate::nav::{Footprint, NavGrid, building_footprint, cell_of};
+use crate::palette::{EMBER2, EMBER5, MOSS2, PURPLE5, PURPLE6, VOID};
+use crate::run::{AppState, MainBuilding, Simulation};
+
+/// How far, in screen pixels, the cursor may move between pressing and releasing the left button
+/// and still count as a click rather than a box drag.
+const CLICK_SLOP_PX: f32 = 6.0;
+
+/// A villager as drawn (`tools/art-rig/eot/assets/villager.py`): a body about 0.7 m across and
+/// 1.8 m tall.
+const VILLAGER_SILHOUETTE: Silhouette = Silhouette {
+    half_m: 0.35,
+    height_m: 1.8,
+};
+/// A tree as drawn (`tools/art-rig/eot/assets/trees.py`): its crown fills about its cell and
+/// stands about 4 m tall.
+const TREE_SILHOUETTE: Silhouette = Silhouette {
+    half_m: 0.5,
+    height_m: 4.0,
+};
+/// An ore node as drawn (`tools/art-rig/eot/assets/ores.py`): a rock heap on its cell, about a
+/// metre high.
+const ORE_SILHOUETTE: Silhouette = Silhouette {
+    half_m: 0.5,
+    height_m: 1.0,
+};
+/// A farm as drawn (`tools/art-rig/eot/assets/farm.py`): its 3×3 m plot, with low crops on it.
+const FARM_SILHOUETTE: Silhouette = Silhouette {
+    half_m: 1.5,
+    height_m: 0.4,
+};
+
+/// The selection ring under a villager's feet, as half its width and height in screen pixels.
+const RING_HALF_SIZE: Vec2 = Vec2::new(14.0, 7.0);
+
+/// The panel and the stock readout: the darkness they stand in, like the menu's column.
+const PANEL_ALPHA: f32 = 0.82;
+const PANEL_PADDING: f32 = 6.0 * UI_PX;
+const PANEL_INSET: f32 = 6.0 * UI_PX;
+/// The stock readout's top: below the run's clock (`hud.rs`).
+const STOCK_TOP: f32 = 24.0 * UI_PX;
+/// Between a resource's name and its amount, so the amounts line up.
+const STOCK_NAME_WIDTH: f32 = 80.0 * UI_PX;
+const STOCK_ROW_GAP: f32 = 2.0 * UI_PX;
+
+/// Marks what the player has selected: villagers, or the Main building on its own.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Selected;
+
+/// Where the left button went down, on the world, while it is held to drag a box.
+#[derive(Resource, Debug, Default)]
+struct Drag(Option<Vec2>);
+
+/// Whether the cursor is laying out a farm.
+#[derive(Resource, Debug, Default)]
+struct PlacingFarm(bool);
+
+/// A UI panel: clicks on it are not clicks on the world behind it.
+#[derive(Component, Debug)]
+struct BlocksWorld;
+
+/// The panel holding the command buttons.
+#[derive(Component, Debug)]
+struct CommandPanel;
+
+/// What a command button does.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+enum Command {
+    TrainVillager,
+    BuildFarm,
+}
+
+impl Command {
+    const ALL: [Self; 2] = [Self::TrainVillager, Self::BuildFarm];
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::TrainVillager => "VILLAGER 50 FOOD",
+            Self::BuildFarm => "FARM 60 WOOD",
+        }
+    }
+
+    /// Whether it applies to what is selected.
+    fn shown(self, selection: Selection) -> bool {
+        match self {
+            Self::TrainVillager => selection.building,
+            Self::BuildFarm => selection.villagers > 0,
+        }
+    }
+
+    /// Whether the stock (and the training queue) let it go ahead.
+    fn ready(self, stock: &Stock, training: &Training) -> bool {
+        match self {
+            Self::TrainVillager => {
+                stock.can_afford(&VILLAGER_COST) && training.queued < MAX_TRAINING_QUEUE
+            }
+            Self::BuildFarm => stock.can_afford(&FARM_COST),
+        }
+    }
+}
+
+/// A command button's label, recoloured with the button's state.
+#[derive(Component, Debug)]
+struct CommandLabel;
+
+/// Says what is selected, at the top of the panel.
+#[derive(Component, Debug)]
+struct SelectionText;
+
+/// Says how training is going, when the Main building is selected.
+#[derive(Component, Debug)]
+struct TrainingText;
+
+/// The amount of one resource in the stock readout.
+#[derive(Component, Debug)]
+struct StockAmount(ResourceKind);
+
+/// The villager count in the stock readout.
+#[derive(Component, Debug)]
+struct PopulationAmount;
+
+/// What is selected, in short.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Selection {
+    villagers: usize,
+    building: bool,
+}
+
+impl Selection {
+    fn describe(self) -> String {
+        match (self.building, self.villagers) {
+            (true, _) => "MAIN BUILDING".to_owned(),
+            (false, 1) => "1 VILLAGER".to_owned(),
+            (false, count) => format!("{count} VILLAGERS"),
+        }
+    }
+
+    fn is_empty(self) -> bool {
+        !self.building && self.villagers == 0
+    }
+}
+
+/// Owns selecting and commanding villagers, the command panel and the stock readout. Added by
+/// `lib::run` only: see the module doc comment.
+#[derive(Debug, Default)]
+pub struct ControlPlugin;
+
+impl Plugin for ControlPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Drag>()
+            .init_resource::<PlacingFarm>()
+            .add_systems(OnEnter(AppState::InRun), (reset_control, spawn_control_ui))
+            .add_systems(
+                Update,
+                (
+                    hotkeys,
+                    left_click,
+                    right_click,
+                    show_commands,
+                    style_command_buttons,
+                    update_texts,
+                    draw_overlays,
+                )
+                    .chain()
+                    .before(Simulation)
+                    .run_if(in_state(AppState::InRun)),
+            )
+            .add_observer(on_command_activated);
+    }
+}
+
+/// The cursor, where it points on the world, and the buttons and keys held.
+#[derive(SystemParam)]
+struct Pointer<'w, 's> {
+    windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
+    cameras: Query<'w, 's, (&'static Camera, &'static GlobalTransform)>,
+    panels: Query<'w, 's, &'static Hovered, With<BlocksWorld>>,
+    mouse: Res<'w, ButtonInput<MouseButton>>,
+    keys: Res<'w, ButtonInput<KeyCode>>,
+}
+
+impl Pointer<'_, '_> {
+    /// The world point (screen pixels, +y up) under the cursor, if it is over the window.
+    fn world(&self) -> Option<Vec2> {
+        let window = self.windows.single().ok()?;
+        let (camera, transform) = self.cameras.single().ok()?;
+        let cursor = window.cursor_position()?;
+        camera.viewport_to_world_2d(transform, cursor).ok()
+    }
+
+    /// Whether the cursor is over a panel rather than the world.
+    fn over_ui(&self) -> bool {
+        self.panels.iter().any(Hovered::get)
+    }
+
+    fn shift(&self) -> bool {
+        self.keys
+            .any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight])
+    }
+}
+
+/// Of the things whose silhouette covers `cursor` (a world point), the one drawn in front: the
+/// one standing nearest the camera.
+fn frontmost<T>(
+    cursor: Vec2,
+    candidates: impl IntoIterator<Item = (T, Vec2, Silhouette)>,
+) -> Option<T> {
+    candidates
+        .into_iter()
+        .filter(|&(_, ground, shape)| shape.covers(cursor - to_screen(ground)))
+        .max_by(|(_, a, _), (_, b, _)| a.y.total_cmp(&b.y))
+        .map(|(thing, _, _)| thing)
+}
+
+/// Whether `ground` stands inside the box dragged between world points `a` and `b`.
+fn in_box(a: Vec2, b: Vec2, ground: Vec2) -> bool {
+    let screen = to_screen(ground);
+    let min = a.min(b);
+    let max = a.max(b);
+    screen.cmpge(min).all() && screen.cmple(max).all()
+}
+
+/// The farm laid out with the cursor over `ground`: centred on its cell.
+fn farm_site(ground: Vec2) -> Footprint {
+    Footprint::square(cell_of(ground) - IVec2::splat(FARM_CELLS / 2), FARM_CELLS)
+}
+
+/// The silhouette of a tree or ore node of `kind`.
+const fn node_silhouette(kind: ResourceKind) -> Silhouette {
+    match kind {
+        ResourceKind::Wood => TREE_SILHOUETTE,
+        ResourceKind::Food
+        | ResourceKind::Stone
+        | ResourceKind::Coal
+        | ResourceKind::Copper
+        | ResourceKind::Iron
+        | ResourceKind::Gold => ORE_SILHOUETTE,
+    }
+}
+
+fn reset_control(mut drag: ResMut<Drag>, mut placing: ResMut<PlacingFarm>) {
+    *drag = Drag::default();
+    *placing = PlacingFarm::default();
+}
+
+/// `H`, `V`, `F` and `Esc`: see the module doc comment.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Res<T> is a Bevy SystemParam; systems take it by value, not by reference"
+)]
+fn hotkeys(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut commands: Commands,
+    mut placing: ResMut<PlacingFarm>,
+    selected: Query<(Entity, Has<Villager>, Has<MainBuilding>), With<Selected>>,
+    building: Query<Entity, With<MainBuilding>>,
+    stock: Res<Stock>,
+    mut train: MessageWriter<TrainVillager>,
+) {
+    let building_selected = selected.iter().any(|(_, _, building)| building);
+    let villagers_selected = selected.iter().any(|(_, villager, _)| villager);
+    if keys.just_pressed(KeyCode::Escape) {
+        if placing.0 {
+            placing.0 = false;
+        } else {
+            for (entity, _, _) in &selected {
+                commands.entity(entity).remove::<Selected>();
+            }
+        }
+    }
+    if keys.just_pressed(KeyCode::KeyH) {
+        for (entity, _, _) in &selected {
+            commands.entity(entity).remove::<Selected>();
+        }
+        for entity in &building {
+            commands.entity(entity).insert(Selected);
+        }
+        placing.0 = false;
+    }
+    if keys.just_pressed(KeyCode::KeyV) && building_selected {
+        train.write(TrainVillager);
+    }
+    if keys.just_pressed(KeyCode::KeyF) && villagers_selected && stock.can_afford(&FARM_COST) {
+        placing.0 = true;
+    }
+}
+
+/// Left button: lays the farm down while laying one out; otherwise selects what was clicked, or
+/// every villager in the box dragged.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Res<T> is a Bevy SystemParam; systems take it by value, not by reference"
+)]
+fn left_click(
+    pointer: Pointer,
+    mut commands: Commands,
+    mut drag: ResMut<Drag>,
+    mut placing: ResMut<PlacingFarm>,
+    villagers: Query<(Entity, &GroundPosition, Has<Selected>), With<Villager>>,
+    building: Query<(Entity, Has<Selected>), With<MainBuilding>>,
+    mut farms: MessageWriter<PlaceFarm>,
+) {
+    let Some(cursor) = pointer.world() else {
+        return;
+    };
+    if pointer.mouse.just_pressed(MouseButton::Left) && !pointer.over_ui() {
+        if placing.0 {
+            let builders = villagers
+                .iter()
+                .filter(|&(_, _, selected)| selected)
+                .map(|(entity, _, _)| entity)
+                .collect();
+            farms.write(PlaceFarm {
+                min: farm_site(to_ground(cursor)).min,
+                builders,
+            });
+            placing.0 = pointer.shift();
+        } else {
+            drag.0 = Some(cursor);
+        }
+    }
+    if !pointer.mouse.just_released(MouseButton::Left) {
+        return;
+    }
+    let Some(start) = drag.0.take() else {
+        return;
+    };
+
+    let additive = pointer.shift();
+    let mut select = |entity: Entity, on: bool| {
+        if on {
+            commands.entity(entity).insert(Selected);
+        } else {
+            commands.entity(entity).remove::<Selected>();
+        }
+    };
+    if start.distance(cursor) > CLICK_SLOP_PX {
+        for (entity, ground, selected) in &villagers {
+            select(
+                entity,
+                in_box(start, cursor, ground.0) || (additive && selected),
+            );
+        }
+        for (entity, _) in &building {
+            select(entity, false);
+        }
+        return;
+    }
+
+    let clicked = frontmost(
+        cursor,
+        villagers
+            .iter()
+            .map(|(entity, ground, _)| (Some(entity), ground.0, VILLAGER_SILHOUETTE))
+            .chain(
+                building
+                    .iter()
+                    .map(|_| (None, Vec2::ZERO, BUILDING_SILHOUETTE)),
+            ),
+    );
+    match clicked {
+        // A villager: on its own, or added to (or taken out of) the villagers already selected.
+        Some(Some(clicked)) => {
+            for (entity, _, selected) in &villagers {
+                let on = if entity == clicked {
+                    !(additive && selected)
+                } else {
+                    additive && selected
+                };
+                select(entity, on);
+            }
+            for (entity, _) in &building {
+                select(entity, false);
+            }
+        }
+        // The Main building, always on its own.
+        Some(None) => {
+            for (entity, _, _) in &villagers {
+                select(entity, false);
+            }
+            for (entity, _) in &building {
+                select(entity, true);
+            }
+        }
+        None if !additive => {
+            for (entity, _, _) in &villagers {
+                select(entity, false);
+            }
+            for (entity, _) in &building {
+                select(entity, false);
+            }
+        }
+        None => {}
+    }
+}
+
+/// Right button: cancels laying out a farm; otherwise sends the selected villagers to gather from
+/// (or build) what was clicked, or to the ground clicked.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Pointer holds Res<T>s, Bevy SystemParams; systems take them by value"
+)]
+fn right_click(
+    pointer: Pointer,
+    mut placing: ResMut<PlacingFarm>,
+    selected: Query<Entity, (With<Villager>, With<Selected>)>,
+    nodes: Query<(Entity, &GroundPosition, &ResourceNode)>,
+    farms: Query<(Entity, &GroundPosition), With<Farm>>,
+    mut orders: MessageWriter<Order>,
+) {
+    if !pointer.mouse.just_pressed(MouseButton::Right) {
+        return;
+    }
+    if placing.0 {
+        placing.0 = false;
+        return;
+    }
+    let Some(cursor) = pointer.world() else {
+        return;
+    };
+    if pointer.over_ui() {
+        return;
+    }
+    let villagers: Vec<Entity> = selected.iter().collect();
+    if villagers.is_empty() {
+        return;
+    }
+    let thing = frontmost(
+        cursor,
+        nodes
+            .iter()
+            .map(|(entity, ground, node)| (entity, ground.0, node_silhouette(node.kind)))
+            .chain(
+                farms
+                    .iter()
+                    .map(|(entity, ground)| (entity, ground.0, FARM_SILHOUETTE)),
+            ),
+    );
+    let target = thing.map_or_else(|| Target::Ground(to_ground(cursor)), Target::Thing);
+    orders.write(Order { villagers, target });
+}
+
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "On<E> and ResMut<T> are Bevy SystemParams (observer trigger, resource handle); \
+               taken by value, not by reference"
+)]
+fn on_command_activated(
+    event: On<Activate>,
+    buttons: Query<&Command>,
+    mut placing: ResMut<PlacingFarm>,
+    mut train: MessageWriter<TrainVillager>,
+) {
+    let Ok(command) = buttons.get(event.entity) else {
+        return;
+    };
+    match command {
+        Command::TrainVillager => {
+            train.write(TrainVillager);
+        }
+        Command::BuildFarm => placing.0 = true,
+    }
+}
+
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Res<T> is a Bevy SystemParam; systems take it by value, not by reference"
+)]
+fn spawn_control_ui(mut commands: Commands, asset_server: Res<AssetServer>) {
+    let font = asset_server.load(PIXEL_FONT);
+
+    commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                top: Val::Px(STOCK_TOP),
+                left: Val::Px(PANEL_INSET),
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Px(STOCK_ROW_GAP),
+                padding: UiRect::all(Val::Px(PANEL_PADDING)),
+                ..default()
+            },
+            BackgroundColor(VOID.with_alpha(PANEL_ALPHA)),
+            BlocksWorld,
+            Hovered::default(),
+            DespawnOnExit(AppState::InRun),
+        ))
+        .with_children(|readout| {
+            for kind in ResourceKind::ALL {
+                readout.spawn(Node::default()).with_children(|row| {
+                    row.spawn((
+                        text(&font, &kind.name().to_uppercase(), PURPLE5),
+                        Node {
+                            width: Val::Px(STOCK_NAME_WIDTH),
+                            ..default()
+                        },
+                    ));
+                    row.spawn((text(&font, "0", EMBER5), StockAmount(kind)));
+                });
+            }
+            readout.spawn(Node::default()).with_children(|row| {
+                row.spawn((
+                    text(&font, "PEOPLE", PURPLE5),
+                    Node {
+                        width: Val::Px(STOCK_NAME_WIDTH),
+                        ..default()
+                    },
+                ));
+                row.spawn((text(&font, "0", EMBER5), PopulationAmount));
+            });
+        });
+
+    commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                bottom: Val::Px(PANEL_INSET),
+                left: Val::Px(PANEL_INSET),
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Px(BUTTON_GAP),
+                padding: UiRect::all(Val::Px(PANEL_PADDING + BUTTON_OUTLINE)),
+                display: Display::None,
+                ..default()
+            },
+            BackgroundColor(VOID.with_alpha(PANEL_ALPHA)),
+            BlocksWorld,
+            Hovered::default(),
+            CommandPanel,
+            DespawnOnExit(AppState::InRun),
+        ))
+        .with_children(|panel| {
+            panel.spawn((text(&font, "", PURPLE6), SelectionText));
+            panel.spawn((text(&font, "", PURPLE5), TrainingText));
+            for command in Command::ALL {
+                let look = ButtonState::Idle.look();
+                panel
+                    .spawn((
+                        Button,
+                        command,
+                        Hovered::default(),
+                        Node {
+                            width: Val::Px(BUTTON_SIZE.x),
+                            height: Val::Px(BUTTON_SIZE.y),
+                            align_items: AlignItems::Center,
+                            border: UiRect::all(Val::Px(BUTTON_BEVEL)),
+                            padding: UiRect::horizontal(Val::Px(BUTTON_PADDING)),
+                            display: Display::None,
+                            ..default()
+                        },
+                        Outline::new(Val::Px(BUTTON_OUTLINE), Val::ZERO, VOID),
+                        BackgroundColor(look.fill),
+                        look.bevel(),
+                    ))
+                    .with_children(|button| {
+                        button.spawn((text(&font, command.label(), look.label), CommandLabel));
+                    });
+            }
+        });
+}
+
+/// Shows the panel while something is selected, with the buttons that apply to it, and disables
+/// the ones the stock can't pay for.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Res<T> is a Bevy SystemParam; systems take it by value, not by reference"
+)]
+fn show_commands(
+    mut commands: Commands,
+    selected: Query<(Has<Villager>, Has<MainBuilding>), With<Selected>>,
+    stock: Res<Stock>,
+    training: Res<Training>,
+    mut panel: Query<&mut Node, (With<CommandPanel>, Without<Command>)>,
+    mut buttons: Query<(Entity, &Command, &mut Node, Has<InteractionDisabled>)>,
+) {
+    let selection = selection(&selected);
+    let display = |shown: bool| if shown { Display::Flex } else { Display::None };
+    for mut node in &mut panel {
+        let shown = display(!selection.is_empty());
+        if node.display != shown {
+            node.display = shown;
+        }
+    }
+    for (entity, command, mut node, disabled) in &mut buttons {
+        let shown = display(command.shown(selection));
+        if node.display != shown {
+            node.display = shown;
+        }
+        let ready = command.ready(&stock, &training);
+        if ready && disabled {
+            commands.entity(entity).remove::<InteractionDisabled>();
+        } else if !ready && !disabled {
+            commands.entity(entity).insert(InteractionDisabled);
+        }
+    }
+}
+
+fn selection(selected: &Query<(Has<Villager>, Has<MainBuilding>), With<Selected>>) -> Selection {
+    selected
+        .iter()
+        .fold(Selection::default(), |sum, (villager, building)| {
+            Selection {
+                villagers: sum.villagers + usize::from(villager),
+                building: sum.building || building,
+            }
+        })
+}
+
+/// Draws the command buttons like the menu's.
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy query tuple reads clearly as-is; a type alias would just hide the With \
+               filter at the call site"
+)]
+fn style_command_buttons(
+    mut buttons: Query<
+        (
+            &Hovered,
+            Has<Pressed>,
+            Has<InteractionDisabled>,
+            &mut BackgroundColor,
+            &mut BorderColor,
+            &Children,
+        ),
+        With<Command>,
+    >,
+    mut labels: Query<&mut TextColor, With<CommandLabel>>,
+) {
+    for (hovered, pressed, disabled, mut fill, mut bevel, children) in &mut buttons {
+        let look = ButtonState::of(disabled, hovered.get(), pressed).look();
+        fill.set_if_neq(BackgroundColor(look.fill));
+        bevel.set_if_neq(look.bevel());
+        for child in children.iter() {
+            if let Ok(mut label) = labels.get_mut(child) {
+                label.set_if_neq(TextColor(look.label));
+            }
+        }
+    }
+}
+
+/// What the readout and the panel's lines say.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Res<T> is a Bevy SystemParam; systems take it by value, not by reference"
+)]
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy query tuple reads clearly as-is; a type alias would just hide the With/\
+               Without filters at the call site"
+)]
+fn update_texts(
+    stock: Res<Stock>,
+    training: Res<Training>,
+    villagers: Query<(), With<Villager>>,
+    selected: Query<(Has<Villager>, Has<MainBuilding>), With<Selected>>,
+    mut amounts: Query<(&mut Text, &StockAmount)>,
+    mut population: Query<&mut Text, (With<PopulationAmount>, Without<StockAmount>)>,
+    mut lines: Query<
+        (&mut Text, Has<SelectionText>),
+        (
+            Or<(With<SelectionText>, With<TrainingText>)>,
+            Without<StockAmount>,
+            Without<PopulationAmount>,
+        ),
+    >,
+) {
+    for (mut text, amount) in &mut amounts {
+        set_text(&mut text, stock.get(amount.0).to_string());
+    }
+    for mut text in &mut population {
+        set_text(&mut text, villagers.iter().count().to_string());
+    }
+    let selection = selection(&selected);
+    for (mut text, is_selection) in &mut lines {
+        let line = if is_selection {
+            selection.describe()
+        } else {
+            training_line(selection, &training)
+        };
+        set_text(&mut text, line);
+    }
+}
+
+fn set_text(text: &mut Mut<Text>, line: String) {
+    if text.0 != line {
+        text.0 = line;
+    }
+}
+
+/// How training is going, while the Main building is selected and something is queued.
+fn training_line(selection: Selection, training: &Training) -> String {
+    if !selection.building || training.queued == 0 {
+        return String::new();
+    }
+    format!(
+        "TRAINING {} {:.0}%",
+        training.queued,
+        training.progress() * 100.0
+    )
+}
+
+/// Rings under the selected villagers, the outline of the selected building, the box being
+/// dragged and the farm being laid out.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Res<T> is a Bevy SystemParam; systems take it by value, not by reference"
+)]
+fn draw_overlays(
+    mut gizmos: Gizmos,
+    pointer: Pointer,
+    drag: Res<Drag>,
+    placing: Res<PlacingFarm>,
+    grid: Res<NavGrid>,
+    stock: Res<Stock>,
+    selected: Query<(Option<&GroundPosition>, Has<MainBuilding>), With<Selected>>,
+) {
+    for (ground, building) in &selected {
+        if building {
+            outline(&mut gizmos, building_footprint(), EMBER5);
+        } else if let Some(ground) = ground {
+            gizmos.ellipse_2d(to_screen(ground.0), RING_HALF_SIZE, EMBER5);
+        }
+    }
+    let Some(cursor) = pointer.world() else {
+        return;
+    };
+    if let Some(start) = drag.0
+        && start.distance(cursor) > CLICK_SLOP_PX
+    {
+        gizmos.rect_2d(start.midpoint(cursor), (cursor - start).abs(), PURPLE6);
+    }
+    if placing.0 {
+        let site = farm_site(to_ground(cursor));
+        let colour = if farm_fits(&grid, site) && stock.can_afford(&FARM_COST) {
+            MOSS2
+        } else {
+            EMBER2
+        };
+        outline(&mut gizmos, site, colour);
+    }
+}
+
+/// The diamond `footprint` covers on screen.
+fn outline(gizmos: &mut Gizmos, footprint: Footprint, colour: Color) {
+    let [a, b, c, d] = footprint.corners().map(to_screen);
+    gizmos.linestrip_2d([a, b, c, d, a], colour);
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::prelude::*;
+
+    use super::{
+        Command, FARM_SILHOUETTE, ORE_SILHOUETTE, PANEL_INSET, PANEL_PADDING, STOCK_NAME_WIDTH,
+        STOCK_ROW_GAP, STOCK_TOP, Selection, TREE_SILHOUETTE, VILLAGER_SILHOUETTE, farm_site,
+        frontmost, in_box, training_line,
+    };
+    use crate::economy::{FARM_CELLS, Stock, Training};
+    use crate::iso::to_screen;
+    use crate::menu::UI_PX;
+    use crate::nav::cell_centre;
+
+    #[test]
+    fn the_thing_in_front_is_picked_when_two_overlap() {
+        // A tree just behind a villager: its trunk shows over the villager's head.
+        let villager = Vec2::new(0.0, 1.0);
+        let tree = Vec2::new(0.0, 0.0);
+        let candidates = [
+            ("tree", tree, TREE_SILHOUETTE),
+            ("villager", villager, VILLAGER_SILHOUETTE),
+        ];
+
+        assert_eq!(frontmost(to_screen(villager), candidates), Some("villager"));
+        // High above the villager's head, only the tree's crown is there.
+        let crown = to_screen(tree) + Vec2::new(0.0, 3.5 * crate::iso::PX_PER_M_UP);
+        assert_eq!(frontmost(crown, candidates), Some("tree"));
+        assert_eq!(frontmost(to_screen(Vec2::new(5.0, 5.0)), candidates), None);
+    }
+
+    #[test]
+    fn a_farm_is_picked_across_its_whole_plot() {
+        let farm = Vec2::new(3.0, 2.0);
+        let corner = to_screen(farm) + Vec2::new(1.3 * 32.0 * core::f32::consts::SQRT_2, 0.0);
+        assert_eq!(
+            frontmost(corner, [((), farm, FARM_SILHOUETTE)]),
+            Some(()),
+            "near the plot's right corner"
+        );
+        assert_eq!(
+            frontmost(
+                to_screen(farm) + Vec2::new(0.0, 2.0 * 32.0),
+                [((), farm, ORE_SILHOUETTE)]
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn a_farm_is_picked_by_the_plot_it_stands_on() {
+        assert_eq!(
+            FARM_SILHOUETTE.half_m * 2.0,
+            f32::from(u8::try_from(FARM_CELLS).unwrap())
+        );
+    }
+
+    #[test]
+    fn a_box_takes_in_what_stands_inside_it_dragged_either_way() {
+        let a = Vec2::new(-100.0, 50.0);
+        let b = Vec2::new(100.0, -50.0);
+        let inside = Vec2::new(1.0, 1.0);
+        let outside = Vec2::new(10.0, 0.0);
+
+        assert!(in_box(a, b, inside));
+        assert!(in_box(b, a, inside));
+        assert!(!in_box(a, b, outside));
+    }
+
+    #[test]
+    fn a_farm_is_laid_out_round_the_cell_under_the_cursor() {
+        let cursor = cell_centre(IVec2::new(200, 210));
+        let site = farm_site(cursor);
+        assert_eq!(site.min, IVec2::new(199, 209));
+        assert_eq!(site.max - site.min, IVec2::splat(FARM_CELLS - 1));
+    }
+
+    #[test]
+    fn the_panel_offers_what_applies_to_the_selection() {
+        let building = Selection {
+            villagers: 0,
+            building: true,
+        };
+        let villagers = Selection {
+            villagers: 2,
+            building: false,
+        };
+        assert!(Command::TrainVillager.shown(building));
+        assert!(!Command::BuildFarm.shown(building));
+        assert!(Command::BuildFarm.shown(villagers));
+        assert!(!Command::TrainVillager.shown(villagers));
+        assert!(Selection::default().is_empty());
+        assert_eq!(building.describe(), "MAIN BUILDING");
+        assert_eq!(villagers.describe(), "2 VILLAGERS");
+    }
+
+    #[test]
+    fn a_run_starts_able_to_train_and_to_farm() {
+        let stock = Stock::default();
+        let training = Training::default();
+        for command in Command::ALL {
+            assert!(command.ready(&stock, &training), "{command:?}");
+        }
+    }
+
+    #[test]
+    fn training_is_shown_only_for_the_building_with_something_queued() {
+        let mut training = Training::default();
+        let building = Selection {
+            villagers: 0,
+            building: true,
+        };
+        assert_eq!(training_line(building, &training), "");
+        training.queued = 2;
+        assert_eq!(training_line(building, &training), "TRAINING 2 0%");
+        assert_eq!(training_line(Selection::default(), &training), "");
+    }
+
+    #[test]
+    fn every_size_is_whole_pixels_of_the_font() {
+        for size in [
+            PANEL_PADDING,
+            PANEL_INSET,
+            STOCK_TOP,
+            STOCK_NAME_WIDTH,
+            STOCK_ROW_GAP,
+        ] {
+            assert_eq!(size % UI_PX, 0.0, "{size} px is off the {UI_PX} px grid");
+        }
+    }
+}
