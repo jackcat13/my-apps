@@ -7,10 +7,14 @@
 //!
 //! No player-controlled units, towers, or gathering exist yet — that's the design doc's "full
 //! RTS-lite" scope, deferred past this first slice. The main building itself has no attack: it
-//! is a passive target that only takes contact damage. Defensive capabilities (walls, turrets,
-//! garrisoned units) are future player-built structures, not something the building does for
-//! free — so this slice's survive-and-earn loop runs purely on the building's health pool
-//! against the enemies' contact damage, with no combat on the player's side yet.
+//! is a passive target. A grunt that reaches it strikes once, which costs the building health,
+//! then collapses, banking its essence. Defensive capabilities (walls, turrets, garrisoned
+//! units) are future player-built structures, not something the building does for free — so
+//! this slice's survive-and-earn loop runs purely on the building's health pool against the
+//! grunts' strikes, with no combat on the player's side yet.
+//!
+//! Everything here is measured on the ground, in metres ([`GroundPosition`]); `iso.rs` turns
+//! that into the screen pixels the baked art expects.
 
 use core::f32::consts::TAU;
 use core::time::Duration;
@@ -18,6 +22,7 @@ use core::time::Duration;
 use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
 
+use crate::iso::{self, GroundPosition, square_distance};
 use crate::save::{self, SaveData};
 
 /// Which screen the app is showing.
@@ -28,51 +33,45 @@ pub enum AppState {
     InRun,
 }
 
-/// The main building never moves, so its position is a constant rather than a queried
-/// `Transform` — this keeps every combat system free of a `MainBuilding`/`Enemy` query
-/// conflict over `Transform` access. `pub(crate)` so `world::WorldPlugin` can derive an
-/// enemy's facing direction (toward this point, matching `move_enemies` below) without
-/// duplicating it.
-pub(crate) const BUILDING_POSITION: Vec3 = Vec3::ZERO;
-
 pub(crate) const BUILDING_MAX_HEALTH: f32 = 200.0;
-/// Headless placeholder color for [`spawn_building`]'s `Sprite`, used as-is under
-/// `MinimalPlugins` (tests); in the real, windowed app `world::WorldPlugin` swaps it for the
-/// generated art the same frame the building spawns.
-const BUILDING_COLOR: Color = Color::srgb(0.55, 0.42, 0.75);
-/// Also the building's gameplay footprint (contact range, below) — kept in sync with the
-/// display size `world::WorldPlugin` renders it at.
-pub(crate) const BUILDING_SIZE: Vec2 = Vec2::splat(100.0);
+/// Half the width of the Main building's square base, in metres: the plinth's
+/// `FOOTPRINT_HALF` in `tools/art-rig/eot/assets/main_building.py`. Its sides run along the
+/// model's X/Y axes, diagonally across the screen (see [`iso::square_distance`]).
+pub(crate) const BUILDING_FOOTPRINT_HALF_M: f32 = 2.15;
+/// The building stands at the ground origin, so [`iso::depth`] would put it level with an enemy
+/// right beside its left or right corner. Sitting a hair further back lets that enemy win the tie.
+const BUILDING_Z: f32 = -0.0005;
 
 const ENEMY_MAX_HEALTH: f32 = 20.0;
-const ENEMY_MOVE_SPEED: f32 = 40.0;
-const ENEMY_CONTACT_DAMAGE: f32 = 10.0;
-/// Roughly `BUILDING_SIZE`'s half-extent plus `ENEMY_SIZE`'s, so contact fires when the two
-/// sprites actually touch on screen rather than at an arbitrary distance.
-const ENEMY_CONTACT_RADIUS: f32 = 70.0;
+/// Metres per second. The grunt's walk clip plants each foot for 0.44 s of its 0.8 s cycle while
+/// the body travels 0.54 m over it (`STANCE` and `STRIDE` in `tools/art-rig/eot/assets/grunt.py`),
+/// so moving at this pace keeps its feet from sliding on the ground.
+const ENEMY_WALK_SPEED_M: f32 = 2.0 * 0.27 / (0.55 * 0.8);
+/// How far in front of its feet a striking grunt's claws land, in metres: enough for the attack
+/// clip's lunge to meet the wall above the plinth.
+const ENEMY_REACH_M: f32 = 0.4;
+/// A grunt stops and strikes once its [`iso::square_distance`] from the building's centre is down
+/// to this.
+const ENEMY_STRIKE_RANGE_M: f32 = BUILDING_FOOTPRINT_HALF_M + ENEMY_REACH_M;
+/// How close to [`ENEMY_STRIKE_RANGE_M`] counts as there, in metres: a grunt stopped on that line
+/// by float arithmetic can sit a hair outside it.
+const ARRIVAL_TOLERANCE_M: f32 = 1e-3;
+/// How long a strike takes from the moment a grunt reaches the wall to the moment it lands:
+/// the attack clip's length (6 frames at 12 fps, checked by a `world.rs` test).
+pub(crate) const ENEMY_STRIKE_TIME: Duration = Duration::from_millis(500);
+const ENEMY_STRIKE_DAMAGE: f32 = 10.0;
 /// How long, in seconds, the first enemy of a run takes to reach the building from its spawn
 /// ring — the time the player gets to start building before anything arrives. Drives
-/// [`ENEMY_SPAWN_RADIUS`] below; `world::GROUND_SIZE` is in turn sized off that radius, so
-/// changing either this or [`ENEMY_MOVE_SPEED`] grows or shrinks the ground to match.
+/// [`ENEMY_SPAWN_RADIUS`] below; the ground and the camera's pan range are in turn sized off
+/// that radius.
 const ENEMY_ARRIVAL_TIME_SECS: f32 = 120.0;
-/// `pub(crate)` so `world::WorldPlugin` can size the ground texture to comfortably cover every
-/// enemy's spawn ring without hard-coding this distance a second time.
-pub(crate) const ENEMY_SPAWN_RADIUS: f32 = ENEMY_MOVE_SPEED * ENEMY_ARRIVAL_TIME_SECS;
+/// In metres from the building's centre. `pub(crate)` so `world.rs` can size the ground and
+/// `camera.rs` the pan range off it without repeating the distance.
+pub(crate) const ENEMY_SPAWN_RADIUS: f32 = ENEMY_WALK_SPEED_M * ENEMY_ARRIVAL_TIME_SECS;
 const ENEMY_DARK_ESSENCE_REWARD: u32 = 1;
-/// See [`BUILDING_COLOR`]'s doc comment — same headless-placeholder arrangement.
-const ENEMY_COLOR: Color = Color::srgb(0.05, 0.05, 0.07);
-pub(crate) const ENEMY_SIZE: Vec2 = Vec2::splat(40.0);
-/// How far a spawned enemy's size can stray from [`ENEMY_SIZE`], as a fraction of it — 0.5
-/// means anywhere from half to one-and-a-half times the base size.
-const ENEMY_SIZE_VARIANCE: f32 = 0.5;
-
-/// Brief bright flash where an enemy dies on contact, so a kill reads as an impact instead of
-/// a silent despawn. An ember tone (not a flat white square) so it reads as deliberate VFX
-/// rather than a missing-texture glitch; it also shrinks and fades out over its lifetime
-/// (`despawn_expired_fx`) instead of popping in and out at full size.
-const DEATH_FLASH_COLOR: Color = Color::srgb(1.0, 0.55, 0.2);
-const DEATH_FLASH_SIZE: Vec2 = Vec2::splat(34.0);
-const DEATH_FLASH_LIFETIME: Duration = Duration::from_millis(160);
+/// How long a fallen grunt lies on the ground before it is cleared away: long enough for its
+/// death clip and a slow fade (`world.rs` checks both fit).
+pub(crate) const FALLEN_LIFETIME: Duration = Duration::from_secs(5);
 
 /// Fastest the spawn interval ever ramps down to, no matter how long the run lasts.
 const MIN_SPAWN_INTERVAL: Duration = Duration::from_millis(400);
@@ -83,10 +82,6 @@ const SPAWN_RAMP_PER_SECOND: Duration = Duration::from_millis(30);
 /// Scatters spawn angles around the building without a real RNG dependency, the same trick
 /// `menu.rs` uses for its ambient star/ember placement.
 const SCATTER_STEP: f32 = 0.618_034;
-/// Scatters enemy size scale the same way as `SCATTER_STEP`, but through a different
-/// irrational step so the two sequences don't stay in lockstep (an enemy's size ending up
-/// visibly correlated with its spawn angle).
-const SIZE_SCATTER_STEP: f32 = 0.381_966;
 
 /// Health shared by the main building and enemies. `pub(crate)` so `hud::update_building_hp_tooltip`
 /// can read the building's current HP to show alongside `BUILDING_MAX_HEALTH`.
@@ -95,26 +90,32 @@ pub(crate) struct Health {
     pub(crate) current: f32,
 }
 
-/// Marks the player's single core structure; the run ends the moment its [`Health`] reaches
-/// zero. `pub(crate)` so `world::WorldPlugin` can find it to swap in its real sprite.
+/// Marks the player's single core structure, standing at the ground origin; the run ends the
+/// moment its [`Health`] reaches zero. `pub(crate)` so `world.rs` can dress it in its art.
 #[derive(Component, Debug)]
 pub(crate) struct MainBuilding;
 
-/// How much bigger or smaller than [`ENEMY_SIZE`] one specific enemy renders, set once at spawn
-/// so it keeps the same scale for its whole lifetime. `pub(crate)` so `world::WorldPlugin` can
-/// read it when it swaps in the real sprite.
-#[derive(Component, Debug)]
-pub(crate) struct EnemySizeScale(pub(crate) f32);
-
-/// Marks the one enemy type in this slice. `pub(crate)` so `world::WorldPlugin` can find it to
-/// swap in its real sprite.
+/// Marks a grunt still on its feet: walking at the building or striking it. `pub(crate)` so
+/// `world.rs` can dress it in its art and `hud.rs` can point at the closest one.
 #[derive(Component, Debug)]
 pub(crate) struct Enemy;
 
-/// Marks a transient piece of combat feedback (an attack bolt or a death flash); despawned once
-/// its timer runs out so these don't pile up over a long run.
+/// A grunt that has reached the wall and is mid-strike; the strike lands when the timer runs
+/// out. `pub(crate)` so `world.rs` plays the attack clip meanwhile.
 #[derive(Component, Debug)]
-struct FxLifetime(Timer);
+pub(crate) struct Striking(Timer);
+
+/// What is left of a grunt after its strike: no longer an [`Enemy`], cleared away once the timer
+/// runs out. `pub(crate)` so `world.rs` plays the death clip and fades it out.
+#[derive(Component, Debug)]
+pub(crate) struct Fallen(Timer);
+
+impl Fallen {
+    /// How long until this one is cleared away.
+    pub(crate) fn remaining(&self) -> Duration {
+        self.0.remaining()
+    }
+}
 
 /// The persisted save data, loaded once at startup and written back to disk whenever a run
 /// ends.
@@ -164,9 +165,11 @@ impl Plugin for RunPlugin {
                 (
                     spawn_enemies,
                     move_enemies,
-                    enemy_contact_damage,
+                    start_strikes,
+                    land_strikes,
+                    clear_fallen,
                     end_run_if_building_destroyed,
-                    despawn_expired_fx,
+                    iso::place_on_screen,
                 )
                     .chain()
                     .run_if(in_state(AppState::InRun)),
@@ -185,8 +188,7 @@ fn spawn_building(mut commands: Commands) {
         Health {
             current: BUILDING_MAX_HEALTH,
         },
-        Sprite::from_color(BUILDING_COLOR, BUILDING_SIZE),
-        Transform::from_translation(BUILDING_POSITION),
+        Transform::from_xyz(0.0, 0.0, BUILDING_Z),
         DespawnOnExit(AppState::InRun),
     ));
 }
@@ -215,98 +217,111 @@ fn spawn_enemies(
     #[expect(
         clippy::cast_precision_loss,
         reason = "the scatter counter stays small across one run; exact f32 conversion is not \
-                   required for a scatter angle or size scale"
+                   required for a scatter angle"
     )]
     let scatter = spawn_timer.scatter as f32;
     let angle = scatter * SCATTER_STEP * TAU;
-    let position =
-        BUILDING_POSITION + Vec3::new(angle.cos(), angle.sin(), 0.0) * ENEMY_SPAWN_RADIUS;
-    let size_scale =
-        1.0 + ((scatter * SIZE_SCATTER_STEP).fract() - 0.5) * (2.0 * ENEMY_SIZE_VARIANCE);
 
     commands.spawn((
         Enemy,
-        EnemySizeScale(size_scale),
         Health {
             current: ENEMY_MAX_HEALTH,
         },
-        Sprite::from_color(ENEMY_COLOR, ENEMY_SIZE * size_scale),
-        Transform::from_translation(position),
+        GroundPosition(Vec2::from_angle(angle) * ENEMY_SPAWN_RADIUS),
         DespawnOnExit(AppState::InRun),
     ));
 }
 
+/// Walks every enemy straight at the building's centre, stopping it on the line where it can
+/// strike ([`ENEMY_STRIKE_RANGE_M`]) instead of letting it overlap the wall.
 #[expect(
     clippy::needless_pass_by_value,
     reason = "Res<T> is a Bevy SystemParam; systems take it by value, not by reference"
 )]
-fn move_enemies(time: Res<Time>, mut enemies: Query<&mut Transform, With<Enemy>>) {
-    let delta = time.delta_secs();
-    for mut transform in &mut enemies {
-        let to_building = BUILDING_POSITION - transform.translation;
-        let distance = to_building.length();
-        if distance <= f32::EPSILON {
+fn move_enemies(
+    time: Res<Time>,
+    mut enemies: Query<&mut GroundPosition, (With<Enemy>, Without<Striking>)>,
+) {
+    let step = ENEMY_WALK_SPEED_M * time.delta_secs();
+    for mut position in &mut enemies {
+        let to_wall = distance_to_strike_range(position.0);
+        if to_wall <= ARRIVAL_TOLERANCE_M {
             continue;
         }
-        let step = (ENEMY_MOVE_SPEED * delta).min(distance);
-        transform.translation += to_building / distance * step;
+        let heading = -position.0.normalize_or_zero();
+        position.0 += heading * step.min(to_wall);
     }
 }
 
-/// The building has no attack of its own — contact with an enemy is mutual: it damages the
-/// building and destroys the enemy, banking its essence reward. A future player-built defense
-/// (wall, turret, garrisoned unit) is what will stop enemies before they reach this point.
-fn enemy_contact_damage(
-    enemies: Query<(Entity, &Transform), With<Enemy>>,
-    mut building: Query<&mut Health, With<MainBuilding>>,
+/// How far `ground` still has to walk, straight toward the building's centre, before it is in
+/// striking range. [`square_distance`] grows in proportion along any line from the centre, so the
+/// range is crossed at the fraction `ENEMY_STRIKE_RANGE_M / square_distance` of the way out.
+fn distance_to_strike_range(ground: Vec2) -> f32 {
+    let out = square_distance(ground);
+    if out <= ENEMY_STRIKE_RANGE_M {
+        return 0.0;
+    }
+    ground.length() * (1.0 - ENEMY_STRIKE_RANGE_M / out)
+}
+
+/// The building has no attack of its own; an enemy that reaches it stops and starts a strike.
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy query tuple reads clearly as-is; a type alias would just hide the With/\
+               Without filter at the call site"
+)]
+fn start_strikes(
     mut commands: Commands,
+    enemies: Query<(Entity, &GroundPosition), (With<Enemy>, Without<Striking>)>,
+) {
+    for (entity, position) in &enemies {
+        if distance_to_strike_range(position.0) <= ARRIVAL_TOLERANCE_M {
+            commands
+                .entity(entity)
+                .insert(Striking(Timer::new(ENEMY_STRIKE_TIME, TimerMode::Once)));
+        }
+    }
+}
+
+/// A strike that lands costs the building health; the grunt collapses with it, banking its
+/// essence reward. A future player-built defense (wall, turret, garrisoned unit) is what will
+/// stop enemies before they get this far.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Res<T> is a Bevy SystemParam; systems take it by value, not by reference"
+)]
+fn land_strikes(
+    time: Res<Time>,
+    mut commands: Commands,
+    mut strikers: Query<(Entity, &mut Striking)>,
+    mut building: Query<&mut Health, With<MainBuilding>>,
     mut run_essence: ResMut<RunEssence>,
 ) {
     let Ok(mut health) = building.single_mut() else {
         return;
     };
-    for (entity, transform) in &enemies {
-        if transform.translation.distance(BUILDING_POSITION) <= ENEMY_CONTACT_RADIUS {
-            health.current -= ENEMY_CONTACT_DAMAGE;
-            spawn_death_flash(&mut commands, transform.translation);
-            commands.entity(entity).despawn();
-            run_essence.0 = run_essence.0.saturating_add(ENEMY_DARK_ESSENCE_REWARD);
+    for (entity, mut striking) in &mut strikers {
+        striking.0.tick(time.delta());
+        if !striking.0.is_finished() {
+            continue;
         }
+        health.current -= ENEMY_STRIKE_DAMAGE;
+        run_essence.0 = run_essence.0.saturating_add(ENEMY_DARK_ESSENCE_REWARD);
+        commands
+            .entity(entity)
+            .remove::<(Enemy, Striking)>()
+            .insert(Fallen(Timer::new(FALLEN_LIFETIME, TimerMode::Once)));
     }
 }
 
-/// Spawns a brief bright flash at `at` — visual proof that a kill just happened there, instead
-/// of the enemy simply disappearing.
-fn spawn_death_flash(commands: &mut Commands, at: Vec3) {
-    commands.spawn((
-        Sprite::from_color(DEATH_FLASH_COLOR, DEATH_FLASH_SIZE),
-        Transform::from_translation(at),
-        FxLifetime(Timer::new(DEATH_FLASH_LIFETIME, TimerMode::Once)),
-        DespawnOnExit(AppState::InRun),
-    ));
-}
-
-/// Also shrinks and fades each FX sprite out over its lifetime (see [`DEATH_FLASH_COLOR`]'s
-/// doc comment) rather than just deleting it once the timer runs out, so it reads as a quick
-/// burst instead of a flat rectangle that's there one frame and gone the next.
 #[expect(
     clippy::needless_pass_by_value,
     reason = "Res<T> is a Bevy SystemParam; systems take it by value, not by reference"
 )]
-fn despawn_expired_fx(
-    time: Res<Time>,
-    mut commands: Commands,
-    mut fx: Query<(Entity, &mut FxLifetime, &mut Sprite)>,
-) {
-    for (entity, mut fx, mut sprite) in &mut fx {
-        fx.0.tick(time.delta());
-        let remaining = fx.0.fraction_remaining();
-        sprite.color.set_alpha(remaining);
-        // Scaled from the fixed `DEATH_FLASH_SIZE` (the only FX today), not the sprite's own
-        // current size, so this shrinks linearly with `remaining` instead of compounding frame
-        // over frame.
-        sprite.custom_size = Some(DEATH_FLASH_SIZE * remaining);
-        if fx.0.just_finished() {
+fn clear_fallen(time: Res<Time>, mut commands: Commands, mut fallen: Query<(Entity, &mut Fallen)>) {
+    for (entity, mut fallen) in &mut fallen {
+        fallen.0.tick(time.delta());
+        if fallen.0.is_finished() {
             commands.entity(entity).despawn();
         }
     }
@@ -342,12 +357,20 @@ fn end_run_if_building_destroyed(
 
 #[cfg(test)]
 mod tests {
+    use core::f32::consts::SQRT_2;
+    use core::time::Duration;
+
     use bevy::prelude::*;
+    use bevy::time::TimeUpdateStrategy;
 
     use super::{
-        AppState, BUILDING_MAX_HEALTH, ENEMY_CONTACT_RADIUS, Enemy, GameSave, Health, MainBuilding,
-        RunPlugin,
+        AppState, BUILDING_MAX_HEALTH, ENEMY_SPAWN_RADIUS, ENEMY_STRIKE_DAMAGE,
+        ENEMY_STRIKE_RANGE_M, ENEMY_STRIKE_TIME, ENEMY_WALK_SPEED_M, Enemy, FALLEN_LIFETIME,
+        Fallen, GameSave, Health, MainBuilding, RunEssence, RunPlugin, Striking,
     };
+    use crate::iso::{GroundPosition, square_distance, to_screen};
+
+    const STEP: Duration = Duration::from_millis(100);
 
     fn test_app() -> App {
         let mut app = App::new();
@@ -357,17 +380,46 @@ mod tests {
         app
     }
 
+    /// A run in progress whose clock advances [`STEP`] per update, so tests can count time.
+    fn running_app() -> App {
+        let mut app = test_app();
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(STEP));
+        app.insert_state(AppState::InRun);
+        // The first update enters the run; time only starts advancing from the next one.
+        app.update();
+        app
+    }
+
+    fn building_health(app: &mut App) -> f32 {
+        let mut buildings = app
+            .world_mut()
+            .query_filtered::<&Health, With<MainBuilding>>();
+        buildings
+            .single(app.world())
+            .expect("the main building is still standing")
+            .current
+    }
+
+    fn spawn_enemy_at(app: &mut App, ground: Vec2) -> Entity {
+        app.world_mut()
+            .spawn((Enemy, Health { current: 20.0 }, GroundPosition(ground)))
+            .id()
+    }
+
+    fn ground_position(app: &App, entity: Entity) -> Vec2 {
+        app.world()
+            .get::<GroundPosition>(entity)
+            .expect("the enemy has a ground position")
+            .0
+    }
+
     #[test]
     fn entering_the_run_state_spawns_the_main_building_at_full_health() {
         let mut app = test_app();
         app.insert_state(AppState::InRun);
         app.update();
 
-        let mut buildings = app.world_mut().query::<(&Health, &MainBuilding)>();
-        let (health, _) = buildings
-            .single(app.world())
-            .expect("spawn_building runs on entering InRun");
-        assert!((health.current - BUILDING_MAX_HEALTH).abs() < f32::EPSILON);
+        assert!((building_health(&mut app) - BUILDING_MAX_HEALTH).abs() < f32::EPSILON);
     }
 
     #[test]
@@ -405,26 +457,104 @@ mod tests {
     }
 
     #[test]
-    fn enemies_only_damage_the_building_once_in_contact_range() {
-        let mut app = test_app();
-        app.insert_state(AppState::InRun);
-        app.update();
-        app.world_mut().spawn((
-            Enemy,
-            Health { current: 20.0 },
-            Transform::from_xyz(ENEMY_CONTACT_RADIUS - 1.0, 0.0, 0.0),
-        ));
+    fn enemies_spawn_on_the_ring_and_are_drawn_where_they_stand() {
+        let mut app = running_app();
+        for _ in 0..35 {
+            app.update();
+        }
 
-        app.update();
-
-        let mut buildings = app
+        let mut enemies = app
             .world_mut()
-            .query_filtered::<&Health, With<MainBuilding>>();
-        let health = buildings
-            .single(app.world())
-            .expect("the main building is still alive after one hit");
-        assert!(health.current < BUILDING_MAX_HEALTH);
-        let mut enemies = app.world_mut().query_filtered::<Entity, With<Enemy>>();
-        assert_eq!(enemies.iter(app.world()).count(), 0);
+            .query_filtered::<(&GroundPosition, &Transform), With<Enemy>>();
+        let (ground, transform) = enemies
+            .iter(app.world())
+            .next()
+            .expect("the first enemy spawns three seconds in");
+        // Spawned a little under three seconds in, it has walked under a metre since.
+        let walked = ENEMY_SPAWN_RADIUS - ground.0.length();
+        assert!((0.0..1.0).contains(&walked), "walked {walked} m");
+        assert!(
+            transform
+                .translation
+                .truncate()
+                .distance(to_screen(ground.0))
+                < 1e-3
+        );
+    }
+
+    #[test]
+    fn enemies_walk_at_the_pace_their_walk_clip_was_animated_for() {
+        let mut app = running_app();
+        let start = Vec2::new(-60.0, 20.0);
+        let enemy = spawn_enemy_at(&mut app, start);
+
+        for _ in 0..10 {
+            app.update();
+        }
+
+        let walked = start.distance(ground_position(&app, enemy));
+        assert!(
+            (walked - ENEMY_WALK_SPEED_M).abs() < 1e-3,
+            "walked {walked} m"
+        );
+        assert!(ground_position(&app, enemy).perp_dot(start).abs() < 1e-3);
+    }
+
+    #[test]
+    fn enemies_stop_at_the_wall_wherever_they_come_from() {
+        let mut app = running_app();
+        let face = spawn_enemy_at(&mut app, Vec2::new(3.0, 3.0));
+        let corner = spawn_enemy_at(&mut app, Vec2::new(4.0 * SQRT_2, 0.0));
+
+        for _ in 0..30 {
+            app.update();
+        }
+
+        for enemy in [face, corner] {
+            let stopped_at = square_distance(ground_position(&app, enemy));
+            assert!(
+                (stopped_at - ENEMY_STRIKE_RANGE_M).abs() < 1e-4,
+                "stopped at {stopped_at}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_strike_lands_once_after_the_attack_then_the_grunt_falls() {
+        let mut app = running_app();
+        let enemy = spawn_enemy_at(&mut app, Vec2::new(ENEMY_STRIKE_RANGE_M * SQRT_2, 0.0));
+
+        app.update();
+        assert!(app.world().get::<Striking>(enemy).is_some());
+        assert!((building_health(&mut app) - BUILDING_MAX_HEALTH).abs() < f32::EPSILON);
+
+        let strike_updates = ENEMY_STRIKE_TIME.as_millis() / STEP.as_millis();
+        for _ in 0..strike_updates + 5 {
+            app.update();
+        }
+
+        let health = building_health(&mut app);
+        assert!((health - (BUILDING_MAX_HEALTH - ENEMY_STRIKE_DAMAGE)).abs() < f32::EPSILON);
+        assert!(app.world().get::<Enemy>(enemy).is_none());
+        assert!(app.world().get::<Fallen>(enemy).is_some());
+        assert_eq!(app.world().resource::<RunEssence>().0, 1);
+    }
+
+    #[test]
+    fn fallen_grunts_are_cleared_away_after_their_lifetime() {
+        let mut app = running_app();
+        let fallen = app
+            .world_mut()
+            .spawn(Fallen(Timer::new(FALLEN_LIFETIME, TimerMode::Once)))
+            .id();
+
+        let lifetime_updates = FALLEN_LIFETIME.as_millis() / STEP.as_millis();
+        for _ in 1..lifetime_updates {
+            app.update();
+        }
+        assert!(app.world().get_entity(fallen).is_ok());
+
+        app.update();
+        assert!(app.world().get_entity(fallen).is_err());
     }
 }

@@ -3,3 +3,4 @@
 *.fbx
 *.obj
 *.mtl
+__pycache__/

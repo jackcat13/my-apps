@@ -1,11 +1,17 @@
 ---
 name: sprite-prompt
-description: Draft a Nano Banana Pro prompt for a new End of Times static sprite, building, or background, kept consistent with the game's art direction and every previously generated asset. Use when the user wants to create new static game art for apps/end-of-times to paste into the Gemini app.
+description: Draft a Nano Banana Pro prompt for a new End of Times illustration (menu or splash background, concept reference), kept consistent with the game's art direction and every previously generated image. Use when the user wants a generated illustration for apps/end-of-times to paste into the Gemini app. Not for in-game sprites, which the Blender art rig bakes.
 ---
 
 Output here is a prompt to paste into Nano Banana Pro in the Gemini app, by hand — see
-`apps/end-of-times/AGENTS.md`'s "Asset generation" section for that process. This skill never
-calls any image API itself.
+`apps/end-of-times/AGENTS.md`'s "Illustrations (Nano Banana Pro)" section for that process. This
+skill never calls any image API itself.
+
+**In-game sprites do not come from this skill.** The ground, buildings and units drawn in the
+game world are modelled, rigged and rendered in Blender by `apps/end-of-times/tools/art-rig/`
+(see `apps/end-of-times/docs/asset-pipeline.md`). If the user asks for a sprite the game will
+draw, say so and point them there; only continue for an illustration (a menu or splash
+background, a concept reference to model from).
 
 **Consistency is the entire point of this skill.** A fresh wording for every asset is how a
 game ends up with assets that don't look like they belong together. Before drafting anything:

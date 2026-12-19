@@ -1,109 +1,97 @@
-# End of Times — Isometric Pixel-Art Rig (`tools/art-rig/`)
+# End of Times — art rig (`tools/art-rig/`)
 
-Deterministic 3D-to-2D isometric pixel-art pipeline for `apps/end-of-times`.
-See [`docs/asset-pipeline.md`](../../docs/asset-pipeline.md) for the full design rationale.
+Python that runs inside Blender to **model, rig, animate and render** every in-game sprite of
+`apps/end-of-times`, headless and deterministically. The conventions it shares with the game
+(projection, palette, sheet layout, manifests) and the reasons behind them are in
+[`docs/asset-pipeline.md`](../../docs/asset-pipeline.md). Read that before changing a number here.
 
-## One-time setup (macOS Apple Silicon)
+## Setup
 
 ```bash
 brew install --cask blender
 ```
 
-No Python virtualenv or `pip install` is needed (`pack_atlas.py` uses only the Python 3 standard
-library).
+Last baked with Blender 5.3.1. The scripts use only Blender's bundled Python (`bpy`, `mathutils`,
+`numpy`): no virtualenv, no `pip install`, no external model files.
 
-## Procedural Dark-Gothic Buildings, Walls & Resource Nodes (Free, Local)
+## Baking
 
-Generate clean low-poly 3D `.glb` meshes tailored to `end-of-times`'s dark gothic art direction
-(weathered stone/timber, warm glowing doorway/brazier, glowing Dark Essence crystals) directly in
-Blender:
+From the repo root:
 
 ```bash
-# 1. Build all procedural .glb meshes
-blender -b -P apps/end-of-times/tools/art-rig/build_procedural.py -- \
-  --asset all --out-dir /tmp/eot_meshes
-
-# 2. Render & pack main_building (192x192, 1 isometric view)
-blender -b -P apps/end-of-times/tools/art-rig/render_sheet.py -- \
-  --model /tmp/eot_meshes/main_building.glb \
-  --out-dir /tmp/eot_frames/main_building \
-  --frame-size 192 --frames 1 --directions 1 --target-height 4.2 --toon --normal-map
-python3 apps/end-of-times/tools/art-rig/pack_atlas.py \
-  --frames-dir /tmp/eot_frames/main_building \
-  --out /tmp/main_building_pixel.png --outline
-
-# 3. Render & pack palisade_wall (64x64, 4 modular orientations)
-blender -b -P apps/end-of-times/tools/art-rig/render_sheet.py -- \
-  --model /tmp/eot_meshes/palisade_wall.glb \
-  --out-dir /tmp/eot_frames/palisade_wall \
-  --frame-size 64 --frames 1 --directions 4 --target-height 1.8 --toon --normal-map
-python3 apps/end-of-times/tools/art-rig/pack_atlas.py \
-  --frames-dir /tmp/eot_frames/palisade_wall \
-  --out /tmp/palisade_wall_pixel.png --outline
-
-# 4. Render & pack dark_essence_node (64x64, 1 isometric view)
-blender -b -P apps/end-of-times/tools/art-rig/render_sheet.py -- \
-  --model /tmp/eot_meshes/dark_essence_node.glb \
-  --out-dir /tmp/eot_frames/dark_essence_node \
-  --frame-size 64 --frames 1 --directions 1 --target-height 1.5 --toon --normal-map
-python3 apps/end-of-times/tools/art-rig/pack_atlas.py \
-  --frames-dir /tmp/eot_frames/dark_essence_node \
-  --out /tmp/dark_essence_node_pixel.png --outline
+blender -b --factory-startup -P apps/end-of-times/tools/art-rig/bake.py -- all
 ```
 
-## 1-Day Validation Spike: Render Your First Animated Monster
+```bash
+blender -b --factory-startup -P apps/end-of-times/tools/art-rig/bake.py -- grunt --save-blend
+```
 
-1. **Create a 3D animated monster (`.glb`):**
-   - Generate a clean neutral-pose concept image in Nano Banana Pro (clear silhouette, no heavy
-     black shadows — the rig adds the *Inmost* crushed-black shading deterministically).
-   - Upload to **Tripo3D** (best for non-humanoid monsters) or **Meshy** (600+ biped/quadruped
-     motion presets), auto-rig, apply a walk cycle, and export as `monster_grunt_walk.glb`.
+- The asset is one of `ground`, `main_building`, `grunt`, or `all`. `all` bakes them in that
+  order. Bake `ground` before `main_building`: the building checks that its ground layer lines up
+  with the baked tile, and skips the check (with a note) when the tile is missing.
+- `--factory-startup` keeps the user's Blender preferences and add-ons out of the bake.
+- `--save-blend` also saves the generated scene (meshes, armature, one Action per clip) to
+  `.cache/<asset>.blend`, for scrubbing clips in the Blender UI. Never edit that file: the next
+  bake rebuilds it from the Python.
 
-2. **Render 8 directions × 6 frames headlessly in Blender:**
+Outputs (committed):
 
-   ```bash
-   blender -b -P apps/end-of-times/tools/art-rig/render_sheet.py -- \
-     --model /path/to/monster_grunt_walk.glb \
-     --out-dir /tmp/grunt_frames \
-     --frame-size 64 \
-     --frames 6 \
-     --directions 8 \
-     --toon \
-     --normal-map
-   ```
+| Asset | Writes under `apps/end-of-times/assets/images/` |
+|---|---|
+| `ground` | `world/ground.png` |
+| `main_building` | `world/main_building.png`, `world/main_building_ground.png`, `world/main_building.ron`, `world/torch_flame.png`, `world/torch_flame.atlas.ron` |
+| `grunt` | `units/grunt.png`, `units/grunt.atlas.ron` |
 
-   *(If the creature faces the wrong way on row 0 / East, pass `--yaw-offset 90` or `-90`.)*
+Each bake also writes an enlarged contact sheet to `.cache/preview/<asset>.png`. **Look at it
+before committing.** `.cache/` is git-ignored.
 
-3. **Quantize to the Master Palette & pack the Bevy `TextureAtlas` + `.atlas.ron`:**
+A bake stops with an error when a check fails (a limb through the ground, a tile that does not
+wrap, a ground layer off the tile's grid). After a bake, run `just check apps/end-of-times`: its
+tests tie the manifests to gameplay timings and image sizes.
 
-   ```bash
-   python3 apps/end-of-times/tools/art-rig/pack_atlas.py \
-     --frames-dir /tmp/grunt_frames \
-     --out apps/end-of-times/assets/images/units/monster_grunt_walk.png \
-     --outline \
-     --fps 10
-   ```
+## Layout
 
-   This produces:
-   - `assets/images/units/monster_grunt_walk.png` (8 rows `E, NE, N, NW, W, SW, S, SE` × 6 frames)
-   - `assets/images/units/monster_grunt_walk.atlas.ron` (grid metadata read automatically by Bevy)
-   - `assets/images/units/monster_grunt_walk_normal.png` (companion normal map for future 2D torchlight)
+```text
+bake.py              entry point: parses arguments, runs eot.assets.<name>.bake()
+palette.hex          the locked 28-colour palette (palette.gpl: the same, for Aseprite/GIMP)
+eot/
+  palette.py         palette names → colours; materials refer to names only
+  scene.py           render settings, the locked iso camera, R/G/B light rig, projection helpers
+  toon.py            palette-exact toon materials built from the light channels (Toon builder)
+  mesh.py            Body: swept tubes with bone weights; Solid: flat-shaded hard-surface parts
+  rig.py             armatures, poses, clips → Actions, two-bone IK, ground settling
+  render.py          supersampled render → palette indices → voted sprite pixels, outline, PNG I/O
+  sheet.py           SheetSpec, 8-direction sheet bake, ground-penetration check, manifests, previews
+  assets/
+    ground.py        seamless 1024×512 ground tile (periodic on a 45°-turned lattice)
+    main_building.py the Main building, its ground layer and the torch flame
+    grunt.py         the grunt: model, rig and clips (idle, walk, attack, death)
+```
 
-4. **Run the game:**
-   `src/world.rs` automatically detects `assets/images/units/monster_grunt_walk.atlas.ron` at
-   startup and switches enemies to the animated 8-direction walk cycle (falling back to the legacy
-   static `monster_directions/` sprites if the atlas file is not present yet).
+An asset module exposes `bake(app_dir, cache, save_blend)`; add a new one to `ASSETS` in
+`bake.py`.
 
-## Rendering Static Buildings or Modular Walls
+## Conventions in short
 
-- **Main building (`192×192 px`, 1 direction):**
-  ```bash
-  blender -b -P apps/end-of-times/tools/art-rig/render_sheet.py -- \
-    --model /path/to/main_building.glb \
-    --out-dir /tmp/building_frames \
-    --frame-size 192 --frames 1 --directions 1 --target-height 4.0 --toon --normal-map
-  python3 apps/end-of-times/tools/art-rig/pack_atlas.py \
-    --frames-dir /tmp/building_frames \
-    --out apps/end-of-times/assets/images/buildings/main_building.png --outline
-  ```
-- **Modular palisade wall (`64×64 px`, 4 directions):** pass `--frame-size 64 --frames 1 --directions 4`.
+- Metres, +Z up. Models face **+X** in their rest pose, with their origin on the ground where they
+  stand.
+- Camera: orthographic, rotation (60°, 0°, 45°), 32 px per metre across the screen.
+- Sheet rows: **e, ne, n, nw, w, sw, s, se**. Clips sit side by side in each row and play in
+  place.
+- Lights are pure red (fire), green (rim) and blue (moon). Materials choose a palette colour from
+  those channels and emit it exactly. Never let a material blend two palette colours.
+- Every frame renders at 4× and is reduced by weighted vote, so no sprite pixel is ever off
+  palette.
+
+## Pitfalls
+
+- Blender's `--python` runs `bake.py` with Blender's own interpreter. `import eot` works because
+  `bake.py` puts this folder on `sys.path`. It also turns off `.pyc` writing, so no `__pycache__`
+  appears in the repo.
+- `sheet.bake` crops every frame to the union of all frames. A clip that suddenly reaches further
+  (a longer swipe) grows every frame of the sheet and moves the manifest's `origin`. That is fine
+  for the game, which reads the origin, but it shows up in the diff.
+- Clips are keyed on whole scene frames (sheet frame `i` = scene frame `i`), so in a saved
+  `.blend` the pose at each whole frame is exactly the sprite. Poses between frames are Blender's
+  interpolation and never reach the sheet. If a frame looks wrong, fix the clip's pose function,
+  not the keys.
