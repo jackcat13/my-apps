@@ -182,13 +182,18 @@ fn reset_run(mut essence: ResMut<RunEssence>, mut spawn_timer: ResMut<EnemySpawn
     *spawn_timer = EnemySpawnTimer::default();
 }
 
+/// The Main building where it always stands, with no gameplay attached. `pub(crate)` so the main
+/// menu's scene (`menu.rs`) can show the same keep the run defends.
+pub(crate) fn main_building() -> impl Bundle {
+    (MainBuilding, Transform::from_xyz(0.0, 0.0, BUILDING_Z))
+}
+
 fn spawn_building(mut commands: Commands) {
     commands.spawn((
-        MainBuilding,
+        main_building(),
         Health {
             current: BUILDING_MAX_HEALTH,
         },
-        Transform::from_xyz(0.0, 0.0, BUILDING_Z),
         DespawnOnExit(AppState::InRun),
     ));
 }

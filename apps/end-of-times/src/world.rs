@@ -1,5 +1,6 @@
-//! Dresses the run in its baked art: the tiled ground, the Main building with its firelit ground
-//! layer and burning torches, and the grunts' animated sprite sheet. Every image here is
+//! Dresses the game in its baked art: the tiled ground, the Main building with its firelit ground
+//! layer and burning torches, and the grunts' animated sprite sheet, in the run and in the main
+//! menu's scene alike (`menu.rs` spawns the same markers the run does). Every image here is
 //! rendered by `tools/art-rig/bake.py` (see `docs/asset-pipeline.md`), which writes a RON manifest
 //! next to it; the manifests are compiled in, so a sheet's layout can never drift from the code
 //! that plays it without a test failing.
@@ -21,7 +22,8 @@ use bevy::sprite::Anchor;
 use serde::Deserialize;
 
 use crate::iso::{GroundPosition, to_screen};
-use crate::run::{AppState, Enemy, Fallen, MainBuilding, Striking};
+use crate::menu::{Lurker, TorchIcon};
+use crate::run::{Enemy, Fallen, MainBuilding, Striking};
 
 const GROUND_IMAGE: &str = "images/world/ground.png";
 /// `ground.png`'s size: one tile, 32 m along each of the ground's diagonal axes.
@@ -50,27 +52,27 @@ const DIRECTIONS: usize = 8;
 /// How long a fallen grunt takes to fade out at the end of its `run::FALLEN_LIFETIME`.
 const FALLEN_FADE: Duration = Duration::from_millis(1500);
 
-/// Draws the ground and dresses the run's entities in their art. See the module doc comment for
-/// why this is separate from [`crate::run::RunPlugin`].
+/// Draws the ground and dresses entities in their art, whichever screen spawned them. See the
+/// module doc comment for why this is separate from [`crate::run::RunPlugin`].
 #[derive(Debug, Default)]
 pub struct WorldPlugin;
 
 impl Plugin for WorldPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, load_art)
-            .add_systems(OnEnter(AppState::InRun), spawn_ground)
+        app.add_systems(Startup, (load_art, spawn_ground).chain())
             .add_systems(
                 Update,
                 (
                     dress_building,
                     dress_grunts,
+                    dress_lurkers,
+                    dress_torch_icons,
                     pick_grunt_clips,
                     face_grunts,
                     advance_clips,
                     fade_fallen,
                 )
-                    .chain()
-                    .run_if(in_state(AppState::InRun)),
+                    .chain(),
             );
     }
 }
@@ -239,7 +241,7 @@ impl Sheet {
     }
 }
 
-/// Every handle and clip the run's art needs, loaded once at startup so dressing an entity never
+/// Every handle and clip the game's art needs, loaded once at startup so dressing an entity never
 /// waits on a manifest.
 #[derive(Resource, Debug)]
 struct Art {
@@ -253,6 +255,7 @@ struct Art {
     flame: Sheet,
     burn: Clip,
     grunt: Sheet,
+    idle: Clip,
     walk: Clip,
     attack: Clip,
     death: Clip,
@@ -297,6 +300,7 @@ fn load_art(
         torches,
         burn: flame.clip("torch_flame", "burn")?,
         flame: Sheet::load(&flame, FLAME_IMAGE, &asset_server, &mut layouts),
+        idle: grunt.clip("grunt", "idle")?,
         walk: grunt.clip("grunt", "walk")?,
         attack: grunt.clip("grunt", "attack")?,
         death: grunt.clip("grunt", "death")?,
@@ -316,7 +320,7 @@ fn ground_size() -> Vec2 {
 
 /// One `Sprite` repeating the ground tile ([`SpriteImageMode::Tiled`]) rather than one entity
 /// per tile. Bevy still cuts it into one quad per tile, about two hundred at this size, which
-/// is cheap.
+/// is cheap. Spawned once and kept: the menu's scene and every run stand on it.
 #[expect(
     clippy::needless_pass_by_value,
     reason = "Res<T> is a Bevy SystemParam; systems take it by value, not by reference"
@@ -334,7 +338,6 @@ fn spawn_ground(mut commands: Commands, art: Res<Art>) {
             ..default()
         },
         Transform::from_xyz(0.0, 0.0, GROUND_Z),
-        DespawnOnExit(AppState::InRun),
     ));
 }
 
@@ -446,6 +449,53 @@ fn dress_grunts(
     }
 }
 
+/// Each of the menu's grunts idles where it stands, facing the building. They start on different
+/// frames of the clip so they don't sway in step.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Res<T> is a Bevy SystemParam; systems take it by value, not by reference"
+)]
+fn dress_lurkers(
+    mut commands: Commands,
+    art: Res<Art>,
+    lurkers: Query<(Entity, &GroundPosition), Added<Lurker>>,
+) {
+    for (i, (lurker, position)) in lurkers.iter().enumerate() {
+        let mut player = ClipPlayer::new(art.idle, art.grunt.columns, facing_row(position.0));
+        player.frame = i % art.idle.frames;
+        commands.entity(lurker).insert((
+            art.grunt.sprite(player.atlas_index()),
+            art.grunt.anchor,
+            player,
+        ));
+    }
+}
+
+/// A torch flame drawn in the UI, burning like the ones on the building. The UI node sizes it.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Res<T> is a Bevy SystemParam; systems take it by value, not by reference"
+)]
+fn dress_torch_icons(
+    mut commands: Commands,
+    art: Res<Art>,
+    icons: Query<Entity, Added<TorchIcon>>,
+) {
+    for icon in &icons {
+        let flame = ClipPlayer::new(art.burn, art.flame.columns, 0);
+        commands.entity(icon).insert((
+            ImageNode::from_atlas_image(
+                art.flame.image.clone(),
+                TextureAtlas {
+                    layout: art.flame.layout.clone(),
+                    index: flame.atlas_index(),
+                },
+            ),
+            flame,
+        ));
+    }
+}
+
 /// Walks while it walks, strikes while it strikes, and dies once it has fallen.
 #[expect(
     clippy::needless_pass_by_value,
@@ -504,18 +554,27 @@ fn direction_sector(direction: Vec2) -> usize {
     clippy::needless_pass_by_value,
     reason = "Res<T> is a Bevy SystemParam; systems take it by value, not by reference"
 )]
-fn advance_clips(time: Res<Time>, mut players: Query<(&mut ClipPlayer, &mut Sprite)>) {
-    for (mut player, mut sprite) in &mut players {
+fn advance_clips(
+    time: Res<Time>,
+    mut players: Query<(&mut ClipPlayer, Option<&mut Sprite>, Option<&mut ImageNode>)>,
+) {
+    for (mut player, sprite, image) in &mut players {
         player.advance(time.delta());
-        let index = player.atlas_index();
-        // Read first, so a sprite whose frame hasn't changed isn't flagged as changed.
-        let stale = sprite
-            .texture_atlas
-            .as_ref()
-            .is_some_and(|atlas| atlas.index != index);
-        if stale && let Some(atlas) = sprite.texture_atlas.as_mut() {
-            atlas.index = index;
+        let atlas = sprite
+            .map(|sprite| sprite.map_unchanged(|sprite| &mut sprite.texture_atlas))
+            .or_else(|| image.map(|image| image.map_unchanged(|image| &mut image.texture_atlas)));
+        if let Some(atlas) = atlas {
+            show_frame(atlas, player.atlas_index());
         }
+    }
+}
+
+/// Points a sprite's or UI image's atlas at frame `index`. Reads first, so one whose frame hasn't
+/// changed isn't flagged as changed.
+fn show_frame(mut atlas: Mut<Option<TextureAtlas>>, index: usize) {
+    let stale = matches!(&*atlas, Some(atlas) if atlas.index != index);
+    if stale && let Some(atlas) = atlas.as_mut() {
+        atlas.index = index;
     }
 }
 
@@ -538,6 +597,7 @@ mod tests {
         direction_sector, ground_size,
     };
     use crate::camera::CAMERA_PAN_LIMIT;
+    use crate::menu::TORCH_ICON_SIZE;
     use crate::run::{ENEMY_STRIKE_TIME, FALLEN_LIFETIME};
 
     fn sheet(manifest: &str) -> SheetManifest {
@@ -568,6 +628,16 @@ mod tests {
         let building: BuildingManifest =
             ron::from_str(BUILDING_MANIFEST).expect("the baked building manifest parses");
         assert_eq!(building.torches.len(), 2);
+    }
+
+    #[test]
+    fn the_menus_torch_draws_every_flame_pixel_as_the_same_whole_square() {
+        let flame = sheet(FLAME_MANIFEST);
+        let cell = UVec2::new(flame.frame_width, flame.frame_height).as_vec2();
+        let scale = TORCH_ICON_SIZE / cell;
+
+        assert_eq!(scale.x, scale.y, "{TORCH_ICON_SIZE} for a {cell} frame");
+        assert_eq!(scale.x.fract(), 0.0, "{TORCH_ICON_SIZE} for a {cell} frame");
     }
 
     #[test]

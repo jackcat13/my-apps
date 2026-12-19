@@ -4,6 +4,9 @@
 //! `AssetServer` nor the pixel font, but it does need a real `Window` to read the cursor
 //! position, so it's still never added under `MinimalPlugins` — same reasoning as `hud.rs`'s
 //! module doc comment.
+//!
+//! The main menu moves and zooms the same camera to frame its scene (`menu.rs`), so every run
+//! starts by putting it back over the building at 1:1.
 
 use bevy::prelude::*;
 use bevy::window::{PrimaryWindow, Window};
@@ -32,7 +35,20 @@ pub struct CameraPlugin;
 
 impl Plugin for CameraPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, pan_camera.run_if(in_state(AppState::InRun)));
+        app.add_systems(OnEnter(AppState::InRun), reset_camera)
+            .add_systems(Update, pan_camera.run_if(in_state(AppState::InRun)));
+    }
+}
+
+/// Centres the camera on the building at one screen pixel per art pixel, wherever the menu or
+/// the last run left it.
+fn reset_camera(mut cameras: Query<(&mut Transform, &mut Projection), With<Camera2d>>) {
+    for (mut transform, mut projection) in &mut cameras {
+        transform.translation.x = 0.0;
+        transform.translation.y = 0.0;
+        if let Projection::Orthographic(orthographic) = projection.as_mut() {
+            orthographic.scale = 1.0;
+        }
     }
 }
 
@@ -110,9 +126,10 @@ fn edge_pan_direction(window: &Window) -> Vec2 {
 
 #[cfg(test)]
 mod tests {
+    use bevy::ecs::system::RunSystemOnce;
     use bevy::prelude::*;
 
-    use super::{EDGE_PAN_MARGIN_PX, edge_pan_direction, keyboard_pan_direction};
+    use super::{EDGE_PAN_MARGIN_PX, edge_pan_direction, keyboard_pan_direction, reset_camera};
 
     fn window_with_cursor_at(x: f32, y: f32) -> Window {
         let mut window = Window {
@@ -121,6 +138,34 @@ mod tests {
         };
         window.set_cursor_position(Some(Vec2::new(x, y)));
         window
+    }
+
+    #[test]
+    fn a_run_starts_over_the_building_at_one_to_one() {
+        let mut world = World::new();
+        let camera = world
+            .spawn((
+                Camera2d,
+                Transform::from_xyz(-120.0, 50.0, 7.0),
+                Projection::Orthographic(OrthographicProjection {
+                    scale: 0.5,
+                    ..OrthographicProjection::default_2d()
+                }),
+            ))
+            .id();
+
+        world
+            .run_system_once(reset_camera)
+            .expect("reset_camera's params are always valid");
+
+        let transform = world
+            .get::<Transform>(camera)
+            .expect("the camera has a Transform");
+        assert_eq!(transform.translation, Vec3::new(0.0, 0.0, 7.0));
+        let Some(Projection::Orthographic(orthographic)) = world.get::<Projection>(camera) else {
+            panic!("the camera keeps its orthographic projection");
+        };
+        assert_eq!(orthographic.scale, 1.0);
     }
 
     #[test]

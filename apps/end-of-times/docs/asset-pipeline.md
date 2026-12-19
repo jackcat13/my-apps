@@ -8,8 +8,9 @@ rendered by code in Blender**, then drawn by Bevy as plain sprites. The code liv
 blender -b --factory-startup -P apps/end-of-times/tools/art-rig/bake.py -- all
 ```
 
-Illustrations that are never drawn in the game world (the main menu background) still come from
-image generation; see `AGENTS.md` → "Illustrations (Nano Banana Pro)".
+The main menu is drawn from the same sprites: `src/menu.rs` stages the Main building and idling
+grunts as a live scene. Illustrations that are never drawn in the game world (none today) would
+still come from image generation; see `AGENTS.md` → "Illustrations (Nano Banana Pro)".
 
 This document records the conventions the rig and the game share and the reasons behind them.
 Read it before changing either side: most of the numbers below are tied to a constant in the other
