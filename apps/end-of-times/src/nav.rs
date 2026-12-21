@@ -1,7 +1,7 @@
 //! Walking around what stands on the map. The map is a grid of one-metre cells laid out along the
 //! models' X/Y axes (the Main building's walls), so a cell is a diamond on screen and a building's
-//! square base covers whole cells. Trees, ore nodes, farms and the Main building block the cells
-//! they stand on; units walk round them.
+//! square base covers whole cells. Trees, ore nodes and the Main building block the cells they
+//! stand on; units walk round them. Farms are flat, so they block nothing: units walk over them.
 //!
 //! Two ways to get somewhere:
 //! - **Grunts** all want the same place, the Main building, so one [`FlowField`] holds every
@@ -118,6 +118,20 @@ impl Footprint {
             max: self.max + IVec2::ONE,
         };
         grown.contains(cell) && !self.contains(cell)
+    }
+
+    pub(crate) fn overlaps(self, other: Self) -> bool {
+        self.min.cmple(other.max).all() && other.min.cmple(self.max).all()
+    }
+
+    /// The cells round the footprint that [`Self::touches`].
+    pub(crate) fn ring(self) -> impl Iterator<Item = IVec2> {
+        Self {
+            min: self.min - IVec2::ONE,
+            max: self.max + IVec2::ONE,
+        }
+        .cells()
+        .filter(move |&cell| self.touches(cell))
     }
 
     pub(crate) fn cells(self) -> impl Iterator<Item = IVec2> {
@@ -465,7 +479,7 @@ impl FlowField {
         let candidates: Vec<(IVec2, u32)> = if grid.is_free(cell) {
             grid.steps(cell).collect()
         } else {
-            // Standing on a blocked cell (spawned in a wood, or a farm was laid over it): any
+            // Standing on a blocked cell (spawned in a wood, or pushed there): any
             // free neighbour will do as a way out.
             NEIGHBOURS
                 .iter()
@@ -578,7 +592,7 @@ pub(crate) fn find_path(grid: &NavGrid, from: Vec2, goal: Goal) -> Option<Vec<Ve
         if searched > SEARCH_LIMIT {
             break;
         }
-        // The start may be blocked (a farm laid over a villager); stepping off it is allowed.
+        // The start may be blocked (a villager spawned in a wood); stepping off it is allowed.
         for (next, step) in grid.steps(cell).chain(
             (!grid.is_free(cell))
                 .then(|| NEIGHBOURS.into_iter().map(move |(o, c)| (cell + o, c)))

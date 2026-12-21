@@ -8,12 +8,12 @@
 //! Villagers gather around the building (`economy.rs`) and can be sent to fight grunts, which
 //! takes a grunt's [`Health`] down a point a blow; one brought to nothing falls, banking its
 //! essence. Grunts ignore villagers and never hit back. The main building itself has no attack:
-//! it is a passive target. A grunt that reaches it strikes once, which costs the building health,
-//! then collapses, banking its essence all the same. Defensive capabilities (walls, turrets,
-//! garrisoned units) are future player-built structures, not something the building does for
-//! free.
+//! it is a passive target. A grunt that reaches it stands at the wall and strikes it once a
+//! second, each blow costing the building health, until villagers bring it down: striking costs
+//! the grunt nothing. Defensive capabilities (walls, turrets, garrisoned units) are future
+//! player-built structures, not something the building does for free.
 //!
-//! Grunts walk round whatever stands on the map (trees, ore, farms) by following a flow field
+//! Grunts walk round whatever stands on the map (trees, ore; farms are flat and walked over) by following a flow field
 //! toward the building (`nav.rs`), then straight in for the last few metres.
 //!
 //! Everything here is measured on the ground, in metres ([`GroundPosition`]); `iso.rs` turns
@@ -25,6 +25,7 @@ use core::time::Duration;
 use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
 
+use crate::crowd::{Anchored, Body, Crowd, Walker, separate_bodies};
 use crate::economy::EconomyPlugin;
 use crate::iso::{self, GroundPosition, square_distance};
 use crate::nav::{FlowField, NavGrid, refresh_flow_field};
@@ -48,6 +49,9 @@ pub(crate) const BUILDING_FOOTPRINT_HALF_M: f32 = 2.15;
 const BUILDING_Z: f32 = -0.0005;
 
 const ENEMY_MAX_HEALTH: f32 = 20.0;
+/// The round space a grunt takes up on the ground, in metres: its hunched shoulders are about
+/// 0.5 m across (`tools/art-rig/eot/assets/grunt.py`), its claws reaching a little past them.
+const ENEMY_BODY_RADIUS_M: f32 = 0.35;
 /// Metres per second. The grunt's walk clip plants each foot for 0.44 s of its 0.8 s cycle while
 /// the body travels 0.54 m over it (`STANCE` and `STRIDE` in `tools/art-rig/eot/assets/grunt.py`),
 /// so moving at this pace keeps its feet from sliding on the ground.
@@ -65,9 +69,17 @@ const STRAIGHT_IN_M: f32 = ENEMY_STRIKE_RANGE_M + 2.5;
 /// How close to [`ENEMY_STRIKE_RANGE_M`] counts as there, in metres: a grunt stopped on that line
 /// by float arithmetic can sit a hair outside it.
 const ARRIVAL_TOLERANCE_M: f32 = 1e-3;
-/// How long a strike takes from the moment a grunt reaches the wall to the moment it lands:
-/// the attack clip's length (6 frames at 12 fps, checked by a `world.rs` test).
+/// How long a grunt's swing takes, from drawing back to the blow landing: the attack clip's
+/// length (6 frames at 12 fps, checked by a `world.rs` test). The first swing starts the moment a
+/// grunt reaches the wall.
 pub(crate) const ENEMY_STRIKE_TIME: Duration = Duration::from_millis(500);
+/// From one blow on the building to the next. A grunt stands idle for whatever of it the swing
+/// leaves over.
+const ENEMY_STRIKE_INTERVAL: Duration = Duration::from_secs(1);
+const _: () = assert!(
+    ENEMY_STRIKE_TIME.as_nanos() <= ENEMY_STRIKE_INTERVAL.as_nanos(),
+    "a swing has to fit between two blows"
+);
 const ENEMY_STRIKE_DAMAGE: f32 = 10.0;
 /// How long, in seconds, the first enemy of a run takes to reach the building from its spawn
 /// ring — the time the player gets to start building before anything arrives. Drives
@@ -133,13 +145,29 @@ pub(crate) struct MainBuilding;
 #[derive(Component, Debug)]
 pub(crate) struct Enemy;
 
-/// A grunt that has reached the wall and is mid-strike; the strike lands when the timer runs
-/// out. `pub(crate)` so `world.rs` plays the attack clip meanwhile.
+/// A grunt that has reached the wall and keeps striking it: a blow lands each time the repeating
+/// timer comes round, every [`ENEMY_STRIKE_INTERVAL`]. `pub(crate)` so `world.rs` plays the attack
+/// clip for each swing.
 #[derive(Component, Debug)]
 pub(crate) struct Striking(Timer);
 
-/// What is left of a grunt after its strike: no longer an [`Enemy`], cleared away once the timer
-/// runs out. `pub(crate)` so `world.rs` plays the death clip and fades it out.
+impl Striking {
+    /// Just reached the wall: the first swing starts now and lands after [`ENEMY_STRIKE_TIME`].
+    fn new() -> Self {
+        let mut timer = Timer::new(ENEMY_STRIKE_INTERVAL, TimerMode::Repeating);
+        timer.set_elapsed(ENEMY_STRIKE_INTERVAL.saturating_sub(ENEMY_STRIKE_TIME));
+        Self(timer)
+    }
+
+    /// Whether the grunt is mid-swing, in the last [`ENEMY_STRIKE_TIME`] before a blow lands,
+    /// rather than standing between two.
+    pub(crate) fn is_swinging(&self) -> bool {
+        self.0.remaining() <= ENEMY_STRIKE_TIME
+    }
+}
+
+/// What is left of a grunt the villagers have slain: no longer an [`Enemy`], cleared away once
+/// the timer runs out. `pub(crate)` so `world.rs` plays the death clip and fades it out.
 #[derive(Component, Debug)]
 pub(crate) struct Fallen(Timer);
 
@@ -205,6 +233,7 @@ impl Plugin for RunPlugin {
             .init_resource::<EnemySpawnTimer>()
             .init_resource::<NavGrid>()
             .init_resource::<FlowField>()
+            .init_resource::<Crowd>()
             .add_plugins(EconomyPlugin)
             .add_systems(OnEnter(AppState::InRun), (spawn_building, reset_run))
             .add_systems(
@@ -225,7 +254,8 @@ impl Plugin for RunPlugin {
             )
             .add_systems(
                 Update,
-                iso::place_on_screen
+                (separate_bodies, iso::place_on_screen)
+                    .chain()
                     .after(Simulation)
                     .run_if(in_state(AppState::InRun)),
             );
@@ -281,17 +311,30 @@ fn spawn_enemies(
     let angle = scatter * SCATTER_STEP * TAU;
 
     commands.spawn((
-        Enemy,
-        Health::full(ENEMY_MAX_HEALTH),
-        GroundPosition(Vec2::from_angle(angle) * ENEMY_SPAWN_RADIUS),
+        grunt(Vec2::from_angle(angle) * ENEMY_SPAWN_RADIUS),
         DespawnOnExit(AppState::InRun),
     ));
 }
 
+/// A grunt at full health standing at `ground`, about to walk at the building. `pub(crate)` so
+/// other modules' tests spawn the same grunt the run does.
+pub(crate) fn grunt(ground: Vec2) -> impl Bundle {
+    (
+        Enemy,
+        Health::full(ENEMY_MAX_HEALTH),
+        Body::new(ENEMY_BODY_RADIUS_M),
+        GroundPosition(ground),
+    )
+}
+
+/// The grunts [`move_enemies`] walks: those not yet striking the wall.
+type Marching = (With<Enemy>, Without<Striking>);
+
 /// Walks every enemy toward the building: round whatever stands in the way along the
 /// [`FlowField`], then straight in, stopping on the line where it can strike
 /// ([`ENEMY_STRIKE_RANGE_M`]) instead of letting it overlap the wall. A grunt with no way
-/// through (walled in) walks straight and pushes against what blocks it.
+/// through (walled in) walks straight and pushes against what blocks it. One about to run into
+/// another unit turns aside round it ([`Crowd::steer`]) for that frame.
 #[expect(
     clippy::needless_pass_by_value,
     reason = "Res<T> is a Bevy SystemParam; systems take it by value, not by reference"
@@ -300,10 +343,25 @@ fn move_enemies(
     time: Res<Time>,
     grid: Res<NavGrid>,
     field: Res<FlowField>,
-    mut enemies: Query<&mut GroundPosition, (With<Enemy>, Without<Striking>)>,
+    crowd: Res<Crowd>,
+    mut enemies: Query<(Entity, &mut GroundPosition, Option<&Body>), Marching>,
 ) {
-    for mut position in &mut enemies {
+    for (entity, mut position, body) in &mut enemies {
         let mut step = ENEMY_WALK_SPEED_M * time.delta_secs();
+        if let Some(body) = body {
+            let toward = heading(&grid, &field, position.0);
+            let walker = Walker {
+                entity,
+                at: position.0,
+                radius: body.radius,
+                speed: ENEMY_WALK_SPEED_M,
+            };
+            let steered = crowd.steer(&grid, walker, toward);
+            if steered != toward {
+                position.0 += steered * step;
+                continue;
+            }
+        }
         // A step can carry a grunt past a waypoint; it walks the rest toward the next one.
         for _ in 0..3 {
             if step <= 0.0 {
@@ -334,6 +392,16 @@ fn move_enemies(
     }
 }
 
+/// The way a grunt at `ground` makes for the building: toward the [`FlowField`]'s next waypoint,
+/// or straight in once close.
+fn heading(grid: &NavGrid, field: &FlowField, ground: Vec2) -> Vec2 {
+    let target = (square_distance(ground) > STRAIGHT_IN_M)
+        .then(|| field.waypoint(grid, ground))
+        .flatten()
+        .unwrap_or(Vec2::ZERO);
+    (target - ground).normalize_or_zero()
+}
+
 /// How far `ground` still has to walk, straight toward the building's centre, before it is in
 /// striking range. [`square_distance`] grows in proportion along any line from the centre, so the
 /// range is crossed at the fraction `ENEMY_STRIKE_RANGE_M / square_distance` of the way out.
@@ -346,7 +414,7 @@ fn distance_to_strike_range(ground: Vec2) -> f32 {
 }
 
 /// Lays down every grunt the villagers have brought to nothing (`economy.rs`), banking its essence
-/// reward as a strike would.
+/// reward: the only way a grunt falls.
 fn fell_slain_enemies(
     mut commands: Commands,
     enemies: Query<(Entity, &Health), With<Enemy>>,
@@ -357,13 +425,14 @@ fn fell_slain_enemies(
             run_essence.0 = run_essence.0.saturating_add(ENEMY_DARK_ESSENCE_REWARD);
             commands
                 .entity(entity)
-                .remove::<(Enemy, Striking)>()
+                .remove::<(Enemy, Striking, Body, Anchored)>()
                 .insert(Fallen::new());
         }
     }
 }
 
-/// The building has no attack of its own; an enemy that reaches it stops and starts a strike.
+/// The building has no attack of its own; an enemy that reaches it stops and starts striking,
+/// holding its place at the wall against the grunts and villagers that crowd round it.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy query tuple reads clearly as-is; a type alias would just hide the With/\
@@ -375,40 +444,33 @@ fn start_strikes(
 ) {
     for (entity, position) in &enemies {
         if distance_to_strike_range(position.0) <= ARRIVAL_TOLERANCE_M {
-            commands
-                .entity(entity)
-                .insert(Striking(Timer::new(ENEMY_STRIKE_TIME, TimerMode::Once)));
+            commands.entity(entity).insert((Striking::new(), Anchored));
         }
     }
 }
 
-/// A strike that lands costs the building health; the grunt collapses with it, banking its
-/// essence reward. A grunt slain mid-strike never lands it: [`fell_slain_enemies`] lays it down.
+/// Every strike that lands costs the building health; the grunt stays at the wall, unharmed, to
+/// strike again. A grunt slain mid-strike never lands it: [`fell_slain_enemies`] lays it down.
 #[expect(
     clippy::needless_pass_by_value,
     reason = "Res<T> is a Bevy SystemParam; systems take it by value, not by reference"
 )]
 fn land_strikes(
     time: Res<Time>,
-    mut commands: Commands,
-    mut strikers: Query<(Entity, &mut Striking, &Health), Without<MainBuilding>>,
+    mut strikers: Query<(&mut Striking, &Health), Without<MainBuilding>>,
     mut building: Query<&mut Health, With<MainBuilding>>,
-    mut run_essence: ResMut<RunEssence>,
 ) {
     let Ok(mut health) = building.single_mut() else {
         return;
     };
-    for (entity, mut striking, enemy_health) in &mut strikers {
+    for (mut striking, enemy_health) in &mut strikers {
         striking.0.tick(time.delta());
-        if !striking.0.is_finished() || enemy_health.current <= 0.0 {
+        if enemy_health.current <= 0.0 {
             continue;
         }
-        health.current -= ENEMY_STRIKE_DAMAGE;
-        run_essence.0 = run_essence.0.saturating_add(ENEMY_DARK_ESSENCE_REWARD);
-        commands
-            .entity(entity)
-            .remove::<(Enemy, Striking)>()
-            .insert(Fallen::new());
+        for _ in 0..striking.0.times_finished_this_tick() {
+            health.current -= ENEMY_STRIKE_DAMAGE;
+        }
     }
 }
 
@@ -462,9 +524,10 @@ mod tests {
     use bevy::time::TimeUpdateStrategy;
 
     use super::{
-        AppState, BUILDING_MAX_HEALTH, ENEMY_MAX_HEALTH, ENEMY_SPAWN_RADIUS, ENEMY_STRIKE_DAMAGE,
-        ENEMY_STRIKE_RANGE_M, ENEMY_STRIKE_TIME, ENEMY_WALK_SPEED_M, Enemy, FALLEN_LIFETIME,
-        Fallen, GameSave, Health, MainBuilding, RunEssence, RunPlugin, Striking,
+        AppState, BUILDING_MAX_HEALTH, ENEMY_BODY_RADIUS_M, ENEMY_MAX_HEALTH, ENEMY_SPAWN_RADIUS,
+        ENEMY_STRIKE_DAMAGE, ENEMY_STRIKE_INTERVAL, ENEMY_STRIKE_RANGE_M, ENEMY_STRIKE_TIME,
+        ENEMY_WALK_SPEED_M, Enemy, FALLEN_LIFETIME, Fallen, GameSave, Health, MainBuilding,
+        RunEssence, RunPlugin, Striking, grunt,
     };
     use crate::economy::Terrain;
     use crate::iso::{GroundPosition, square_distance, to_screen};
@@ -502,13 +565,7 @@ mod tests {
     }
 
     fn spawn_enemy_at(app: &mut App, ground: Vec2) -> Entity {
-        app.world_mut()
-            .spawn((
-                Enemy,
-                Health::full(ENEMY_MAX_HEALTH),
-                GroundPosition(ground),
-            ))
-            .id()
+        app.world_mut().spawn(grunt(ground)).id()
     }
 
     fn ground_position(app: &App, entity: Entity) -> Vec2 {
@@ -686,24 +743,90 @@ mod tests {
     }
 
     #[test]
-    fn a_strike_lands_once_after_the_attack_then_the_grunt_falls() {
+    fn grunts_crowding_the_wall_stand_side_by_side_and_hold_their_place_there() {
         let mut app = running_app();
-        let enemy = spawn_enemy_at(&mut app, Vec2::new(ENEMY_STRIKE_RANGE_M * SQRT_2, 0.0));
+        // A pack walking in along the same line, one behind the other.
+        let pack: Vec<Entity> = (0..6_u8)
+            .map(|i| spawn_enemy_at(&mut app, Vec2::new(-8.0 - f32::from(i) * 0.2, 0.0)))
+            .collect();
 
-        app.update();
-        assert!(app.world().get::<Striking>(enemy).is_some());
-        assert!((building_health(&mut app) - BUILDING_MAX_HEALTH).abs() < f32::EPSILON);
-
-        let strike_updates = ENEMY_STRIKE_TIME.as_millis() / STEP.as_millis();
-        for _ in 0..strike_updates + 5 {
+        for _ in 0..60 {
             app.update();
         }
 
-        let health = building_health(&mut app);
-        assert!((health - (BUILDING_MAX_HEALTH - ENEMY_STRIKE_DAMAGE)).abs() < f32::EPSILON);
-        assert!(app.world().get::<Enemy>(enemy).is_none());
-        assert!(app.world().get::<Fallen>(enemy).is_some());
-        assert_eq!(app.world().resource::<RunEssence>().0, 1);
+        let at: Vec<Vec2> = pack.iter().map(|&e| ground_position(&app, e)).collect();
+        for (i, a) in at.iter().enumerate() {
+            for b in &at[i + 1..] {
+                let gap = a.distance(*b) - 2.0 * ENEMY_BODY_RADIUS_M;
+                assert!(gap > -0.01, "{a} and {b} overlap by {}", -gap);
+            }
+        }
+        let striking: Vec<Entity> = pack
+            .iter()
+            .copied()
+            .filter(|&e| app.world().get::<Striking>(e).is_some())
+            .collect();
+        assert!(
+            striking.len() > 1,
+            "only {} reached the wall",
+            striking.len()
+        );
+
+        // Those at the wall stay put however the others behind push.
+        let held: Vec<Vec2> = striking.iter().map(|&e| ground_position(&app, e)).collect();
+        for _ in 0..20 {
+            app.update();
+        }
+        for (&grunt, before) in striking.iter().zip(held) {
+            let moved = ground_position(&app, grunt).distance(before);
+            assert!(moved < 0.05, "{grunt} was shoved {moved} m off the wall");
+        }
+    }
+
+    #[test]
+    fn a_grunt_at_the_wall_strikes_once_a_second_and_never_falls() {
+        let mut app = running_app();
+        let enemy = spawn_enemy_at(&mut app, Vec2::new(ENEMY_STRIKE_RANGE_M * SQRT_2, 0.0));
+        let swinging = |app: &App| {
+            app.world()
+                .get::<Striking>(enemy)
+                .expect("the grunt is striking")
+                .is_swinging()
+        };
+        let blows_landed =
+            |app: &mut App| (BUILDING_MAX_HEALTH - building_health(app)) / ENEMY_STRIKE_DAMAGE;
+
+        // Reaching the wall starts the first swing, and its timer, this very update.
+        app.update();
+        assert!(swinging(&app));
+        let swing_updates = ENEMY_STRIKE_TIME.as_millis() / STEP.as_millis();
+        for _ in 1..swing_updates - 1 {
+            app.update();
+        }
+        assert!(blows_landed(&mut app).abs() < f32::EPSILON);
+        app.update();
+        assert!((blows_landed(&mut app) - 1.0).abs() < f32::EPSILON);
+        assert!(!swinging(&app), "stands idle after a blow");
+
+        let interval_updates = ENEMY_STRIKE_INTERVAL.as_millis() / STEP.as_millis();
+        for blows in 2..=3_u8 {
+            for _ in 1..interval_updates {
+                app.update();
+            }
+            assert!(swinging(&app), "swings again before the next blow");
+            assert!((blows_landed(&mut app) - f32::from(blows - 1)).abs() < f32::EPSILON);
+            app.update();
+            assert!((blows_landed(&mut app) - f32::from(blows)).abs() < f32::EPSILON);
+        }
+
+        let grunt = app
+            .world()
+            .get::<Health>(enemy)
+            .expect("a grunt has health");
+        assert!((grunt.current - ENEMY_MAX_HEALTH).abs() < f32::EPSILON);
+        assert!(app.world().get::<Enemy>(enemy).is_some());
+        assert!(app.world().get::<Fallen>(enemy).is_none());
+        assert_eq!(app.world().resource::<RunEssence>().0, 0);
     }
 
     #[test]

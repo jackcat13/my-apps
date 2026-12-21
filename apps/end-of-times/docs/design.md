@@ -246,6 +246,11 @@ save data and a small upgrade screen before anything is playable at all.
   Main building, and path round solid trees, ore heaps and farms (A*); grunts ignore villagers.
   Trees and ores run out; farms (60 wood) never do. The Main building trains villagers (50 food,
   20 s). The map is generated per run from a logged seed with Perlin noise.
+- **Crowds (later request):** grunts no longer fall when they strike: they stand at the wall and
+  hit it once a second for good. Units have round bodies and never stand in one another; walkers
+  look a second ahead and turn aside from anyone in their way, and villagers sent together each
+  take their own free cell round what they work. Farms are flat, so everyone walks over them;
+  they only refuse another farm, a tree or the walls under them.
 
 ## Verified facts
 
