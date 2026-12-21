@@ -438,6 +438,23 @@ fn deselect_fallen(mut commands: Commands, fallen: Query<Entity, (With<Fallen>, 
 }
 
 /// What a left click can select, and what is selected.
+/// What says whether a farm can be laid out under the cursor, while placing one.
+#[derive(SystemParam)]
+struct FarmSite<'w, 's> {
+    placing: Res<'w, PlacingFarm>,
+    grid: Res<'w, NavGrid>,
+    stock: Res<'w, Stock>,
+    farms: Query<'w, 's, &'static Footprint, With<Farm>>,
+}
+
+impl FarmSite<'_, '_> {
+    /// Whether a farm fits on `footprint` and the stock can pay for it.
+    fn can_build(&self, footprint: Footprint) -> bool {
+        farm_fits(&self.grid, self.farms.iter().copied(), footprint)
+            && self.stock.can_afford(&FARM_COST)
+    }
+}
+
 #[derive(SystemParam)]
 struct Clickable<'w, 's> {
     villagers: Query<'w, 's, (Entity, &'static GroundPosition, Has<Selected>), With<Villager>>,
@@ -949,9 +966,7 @@ fn draw_overlays(
     mut gizmos: Gizmos,
     pointer: Pointer,
     drag: Res<Drag>,
-    placing: Res<PlacingFarm>,
-    grid: Res<NavGrid>,
-    stock: Res<Stock>,
+    site: FarmSite,
     selected: Query<
         (
             Option<&GroundPosition>,
@@ -981,14 +996,14 @@ fn draw_overlays(
     {
         gizmos.rect_2d(start.midpoint(cursor), (cursor - start).abs(), PURPLE6);
     }
-    if placing.0 {
-        let site = farm_site(to_ground(cursor));
-        let colour = if farm_fits(&grid, site) && stock.can_afford(&FARM_COST) {
+    if site.placing.0 {
+        let footprint = farm_site(to_ground(cursor));
+        let colour = if site.can_build(footprint) {
             MOSS2
         } else {
             EMBER2
         };
-        outline(&mut gizmos, site, colour);
+        outline(&mut gizmos, footprint, colour);
     }
 }
 

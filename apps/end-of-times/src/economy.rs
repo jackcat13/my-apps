@@ -21,6 +21,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
+use crate::crowd::{Body, Crowd, Walker};
 use crate::iso::{GroundPosition, square_distance};
 use crate::map::{self, Deposit, SplitMix64};
 use crate::nav::{self, Footprint, Goal, NavGrid, building_footprint, cell_centre, cell_of};
@@ -127,6 +128,12 @@ const STARTING_VILLAGERS: usize = 3;
 const MUSTER_POINT: Vec2 = Vec2::new(0.0, 4.5);
 /// How far from a spent tree or node a villager looks for another of the same kind, in metres.
 const RETARGET_REACH_M: f32 = 12.0;
+/// The round space a villager takes up on the ground, in metres: its shoulders are 0.4 m apart
+/// (`tools/art-rig/eot/assets/villager.py`), its arms just outside them.
+const VILLAGER_BODY_RADIUS_M: f32 = 0.3;
+/// A villager held back by others (`crowd.rs`) within this many metres of where its route ends has
+/// got as close as the crowd lets it, and stops there instead of shoving at them for ever.
+const CROWDED_ARRIVAL_M: f32 = 1.0;
 /// What one villager's blow takes off a grunt's health.
 pub(crate) const VILLAGER_HIT_DAMAGE: f32 = 1.0;
 /// Seconds between a fighting villager's blows: one swing of its work clip (6 frames at 9 fps,
@@ -471,6 +478,7 @@ pub(crate) fn deposit(deposit: Deposit) -> impl Bundle {
 pub(crate) fn villager(ground: Vec2) -> impl Bundle {
     (
         Villager::default(),
+        Body::new(VILLAGER_BODY_RADIUS_M),
         GroundPosition(ground),
         DespawnOnExit(AppState::InRun),
     )
@@ -556,12 +564,63 @@ fn train_villagers(
     commands.spawn(villager(cell_centre(cell)));
 }
 
-/// Whether a farm can be laid out on `footprint`: on free ground, clear of the building's walls.
-pub(crate) fn farm_fits(grid: &NavGrid, footprint: Footprint) -> bool {
+/// Whether a farm can be laid out on `footprint`: on free ground, clear of the building's walls
+/// and of the `farms` already laid out. Farms are flat, so they don't block the [`NavGrid`]:
+/// they have to be looked for on their own.
+pub(crate) fn farm_fits(
+    grid: &NavGrid,
+    farms: impl IntoIterator<Item = Footprint>,
+    footprint: Footprint,
+) -> bool {
     grid.fits(footprint)
         && footprint
             .cells()
             .all(|cell| square_distance(cell_centre(cell)) >= FARM_KEEPOUT_M)
+        && farms.into_iter().all(|farm| !farm.overlaps(footprint))
+}
+
+/// Hands out the cells round something to the villagers sent to work beside it.
+struct Spots<'a> {
+    grid: &'a NavGrid,
+    crowd: &'a Crowd,
+    /// Cells already given to a villager sent along with this one.
+    claimed: Vec<IVec2>,
+}
+
+impl Spots<'_> {
+    /// Sends villager `entity`, at `from`, to the nearest cell round `footprint` that is clear
+    /// ground, that nobody else stands on and that no one sent along with it was given, so
+    /// villagers sent to one tree spread round it instead of queueing for the same spot. With
+    /// every cell round it taken, it makes for the nearest anyway. `false` if it can't get there.
+    fn walk_beside(
+        &mut self,
+        entity: Entity,
+        from: Vec2,
+        footprint: Footprint,
+        route: &mut Route,
+    ) -> bool {
+        if footprint.touches(cell_of(from)) {
+            route.0.clear();
+            return true;
+        }
+        let spot = footprint
+            .ring()
+            .filter(|&cell| {
+                self.grid.is_free(cell)
+                    && !self.claimed.contains(&cell)
+                    && !self.crowd.taken(cell, entity)
+            })
+            .min_by(|&a, &b| {
+                cell_centre(a)
+                    .distance(from)
+                    .total_cmp(&cell_centre(b).distance(from))
+            });
+        let goal = spot.map_or(Goal::Beside(footprint), |cell| {
+            self.claimed.push(cell);
+            Goal::Cell(cell)
+        });
+        walk_to(self.grid, from, goal, route)
+    }
 }
 
 /// Sets `route` to walk from `from` to `goal`. False if there is no way there.
@@ -575,19 +634,28 @@ fn walk_to(grid: &NavGrid, from: Vec2, goal: Goal, route: &mut Route) -> bool {
     }
 }
 
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Res<T> is a Bevy SystemParam; systems take it by value, not by reference"
+)]
 fn place_farms(
     mut commands: Commands,
     mut requests: MessageReader<PlaceFarm>,
     mut stock: ResMut<Stock>,
-    mut grid: ResMut<NavGrid>,
+    grid: Res<NavGrid>,
+    crowd: Res<Crowd>,
+    farms: Query<&Footprint, With<Farm>>,
     mut villagers: Query<(&mut Villager, &mut Route, &GroundPosition)>,
 ) {
+    // Farms laid out this frame, which `farms` only finds from the next one.
+    let mut laid: Vec<Footprint> = Vec::new();
     for request in requests.read() {
         let footprint = Footprint::square(request.min, FARM_CELLS);
-        if !farm_fits(&grid, footprint) || !stock.spend(&FARM_COST) {
+        let others = farms.iter().copied().chain(laid.iter().copied());
+        if !farm_fits(&grid, others, footprint) || !stock.spend(&FARM_COST) {
             continue;
         }
-        grid.block(footprint);
+        laid.push(footprint);
         let site = commands
             .spawn((
                 Farm::default(),
@@ -596,10 +664,15 @@ fn place_farms(
                 DespawnOnExit(AppState::InRun),
             ))
             .id();
+        let mut spots = Spots {
+            grid: &grid,
+            crowd: &crowd,
+            claimed: Vec::new(),
+        };
         for &builder in &request.builders {
             if let Ok((mut villager, mut route, position)) = villagers.get_mut(builder) {
                 villager.take_up(Task::Build { site });
-                if !walk_to(&grid, position.0, Goal::Beside(footprint), &mut route) {
+                if !spots.walk_beside(builder, position.0, footprint, &mut route) {
                     villager.take_up(Task::Idle);
                 }
             }
@@ -614,6 +687,7 @@ fn place_farms(
 fn give_orders(
     mut orders: MessageReader<Order>,
     grid: Res<NavGrid>,
+    crowd: Res<Crowd>,
     mut villagers: Query<(&mut Villager, &mut Route, &GroundPosition)>,
     nodes: Query<(&ResourceNode, &Footprint)>,
     farms: Query<(&Farm, &Footprint)>,
@@ -663,10 +737,15 @@ fn give_orders(
                 } else {
                     continue;
                 };
+                let mut spots = Spots {
+                    grid: &grid,
+                    crowd: &crowd,
+                    claimed: Vec::new(),
+                };
                 for &entity in &order.villagers {
                     if let Ok((mut villager, mut route, position)) = villagers.get_mut(entity) {
                         villager.take_up(task);
-                        if !walk_to(&grid, position.0, Goal::Beside(footprint), &mut route) {
+                        if !spots.walk_beside(entity, position.0, footprint, &mut route) {
                             villager.take_up(Task::Idle);
                         }
                     }
@@ -676,17 +755,62 @@ fn give_orders(
     }
 }
 
-/// Moves every villager along its route at its walking pace, turning it the way it walks.
+/// What [`walk_villagers`] moves: a villager's route, where it stands and faces, and its body.
+type Walking = (
+    Entity,
+    &'static mut Route,
+    &'static mut GroundPosition,
+    &'static mut Facing,
+    Option<&'static Body>,
+);
+
+/// Moves every villager along its route at its walking pace, turning it the way it walks. One about
+/// to run into another unit turns aside round it ([`Crowd::steer`]) for that frame. One the crowd
+/// holds back, or has to turn aside, just short of where its route ends stops there.
 #[expect(
     clippy::needless_pass_by_value,
     reason = "Res<T> is a Bevy SystemParam; systems take it by value, not by reference"
 )]
 fn walk_villagers(
     time: Res<Time>,
-    mut villagers: Query<(&mut Route, &mut GroundPosition, &mut Facing), With<Villager>>,
+    grid: Res<NavGrid>,
+    crowd: Res<Crowd>,
+    mut villagers: Query<Walking, With<Villager>>,
 ) {
-    for (mut route, mut position, mut facing) in &mut villagers {
+    for (entity, mut route, mut position, mut facing, body) in &mut villagers {
+        if body.is_some_and(|body| body.crowded)
+            && let [end] = route.0.make_contiguous()
+            && position.0.distance(*end) <= CROWDED_ARRIVAL_M
+        {
+            route.0.clear();
+            continue;
+        }
         let mut step = VILLAGER_WALK_SPEED_M * time.delta_secs();
+        if let Some(body) = body
+            && let Some(&next) = route.0.front()
+            && let Some(toward) = (next - position.0).try_normalize()
+        {
+            let walker = Walker {
+                entity,
+                at: position.0,
+                radius: body.radius,
+                speed: VILLAGER_WALK_SPEED_M,
+            };
+            let steered = crowd.steer(&grid, walker, toward);
+            // Someone already stands where it is going: as for one held back, close is there.
+            if steered != toward
+                && route.0.len() == 1
+                && position.0.distance(next) <= CROWDED_ARRIVAL_M
+            {
+                route.0.clear();
+                continue;
+            }
+            if steered != toward {
+                facing.0 = steered;
+                position.0 += steered * step;
+                continue;
+            }
+        }
         while step > 0.0
             && let Some(&next) = route.0.front()
         {
@@ -746,6 +870,8 @@ struct Workables<'w, 's> {
 struct Workplace<'a, 'w, 's> {
     delta: f32,
     grid: &'a mut NavGrid,
+    /// Who stands where, so a villager picks a free spot to work from.
+    crowd: &'a Crowd,
     stock: &'a mut Stock,
     /// Trees and nodes spent this frame, despawned once every villager has worked.
     spent: Vec<Entity>,
@@ -779,7 +905,15 @@ impl Workplace<'_, '_, '_> {
     }
 
     fn walk(&self, worker: &mut Worker, goal: Goal) -> bool {
-        walk_to(self.grid, worker.at, goal, worker.route)
+        match goal {
+            Goal::Beside(footprint) => Spots {
+                grid: self.grid,
+                crowd: self.crowd,
+                claimed: Vec::new(),
+            }
+            .walk_beside(worker.entity, worker.at, footprint, worker.route),
+            Goal::Cell(_) => walk_to(self.grid, worker.at, goal, worker.route),
+        }
     }
 
     fn idle(worker: &mut Worker) {
@@ -1039,6 +1173,7 @@ fn work_villagers(
     mut commands: Commands,
     time: Res<Time>,
     mut grid: ResMut<NavGrid>,
+    crowd: Res<Crowd>,
     mut stock: ResMut<Stock>,
     mut villagers: Query<(
         Entity,
@@ -1064,6 +1199,7 @@ fn work_villagers(
     let mut place = Workplace {
         delta: time.delta_secs(),
         grid: &mut grid,
+        crowd: &crowd,
         stock: &mut stock,
         spent: Vec::new(),
         things: &mut things,
@@ -1103,14 +1239,15 @@ mod tests {
     use bevy::time::TimeUpdateStrategy;
 
     use super::{
-        CARRY_CAPACITY, FARM_COST, Farm, Leg, Order, PlaceFarm, ResourceKind, ResourceNode,
-        STARTING_VILLAGERS, Stock, TRAIN_TIME, Target, Task, Terrain, TrainVillager, Training,
-        VILLAGER_COST, VILLAGER_HIT_DAMAGE, VILLAGER_SWING_SECS, Villager, deposit,
+        CARRY_CAPACITY, FARM_CELLS, FARM_COST, Farm, Leg, Order, PlaceFarm, ResourceKind,
+        ResourceNode, STARTING_VILLAGERS, Stock, TRAIN_TIME, Target, Task, Terrain, TrainVillager,
+        Training, VILLAGER_BODY_RADIUS_M, VILLAGER_COST, VILLAGER_HIT_DAMAGE, VILLAGER_SWING_SECS,
+        VILLAGER_WALK_SPEED_M, Villager, deposit,
     };
     use crate::iso::GroundPosition;
     use crate::map::Deposit;
-    use crate::nav::{Footprint, NavGrid, building_footprint, cell_of};
-    use crate::run::{AppState, Enemy, Fallen, GameSave, Health, RunPlugin};
+    use crate::nav::{Footprint, NavGrid, building_footprint, cell_centre, cell_of};
+    use crate::run::{AppState, Fallen, GameSave, Health, RunPlugin};
 
     const STEP: Duration = Duration::from_millis(100);
 
@@ -1169,14 +1306,11 @@ mod tests {
     /// before it reaches the building.
     fn grunt(app: &mut App, ground: Vec2, health: f32) -> Entity {
         app.world_mut()
-            .spawn((
-                Enemy,
-                Health {
-                    current: health,
-                    max: 100.0,
-                },
-                GroundPosition(ground),
-            ))
+            .spawn(crate::run::grunt(ground))
+            .insert(Health {
+                current: health,
+                max: 100.0,
+            })
             .id()
     }
 
@@ -1242,6 +1376,73 @@ mod tests {
             .get::<ResourceNode>(tree)
             .expect("still standing");
         assert!(left.remaining < ResourceKind::Wood.per_node() - CARRY_CAPACITY);
+    }
+
+    #[test]
+    fn a_villager_walks_round_one_standing_in_its_way_without_shoving_it() {
+        let mut app = running_app(Terrain::Bare);
+        let [walker, stander, ..] = villagers(&mut app)[..] else {
+            panic!("three villagers")
+        };
+        let start = cell_of(Vec2::new(30.0, 0.0));
+        let (from, end) = (cell_centre(start), cell_centre(start + IVec2::new(10, 0)));
+        let midway = cell_centre(start + IVec2::new(5, 0));
+        move_to(&mut app, walker, from);
+        move_to(&mut app, stander, midway);
+        app.update();
+        order(&mut app, vec![walker], Target::Ground(end));
+
+        // A tenth longer than the straight walk.
+        let straight = from.distance(end) / VILLAGER_WALK_SPEED_M;
+        run_for(&mut app, Duration::from_secs_f32(straight * 1.1));
+        let at = app.world().get::<GroundPosition>(walker).expect("placed").0;
+        assert!(
+            at.distance(end) < 0.05,
+            "still {} m to go",
+            at.distance(end)
+        );
+        let stood = app
+            .world()
+            .get::<GroundPosition>(stander)
+            .expect("placed")
+            .0;
+        assert!(
+            stood.distance(midway) < 0.05,
+            "shoved {} m",
+            stood.distance(midway)
+        );
+    }
+
+    #[test]
+    fn villagers_sent_at_one_tree_chop_it_side_by_side_not_stacked() {
+        let mut app = running_app(Terrain::Bare);
+        let tree = plant(
+            &mut app,
+            building_cell(IVec2::new(6, 2)),
+            ResourceKind::Wood,
+        );
+        let workers = villagers(&mut app);
+        order(&mut app, workers.clone(), Target::Thing(tree));
+
+        run_for(&mut app, Duration::from_secs(10));
+        for &worker in &workers {
+            let chopping = villager(&app, worker);
+            assert!(
+                matches!(chopping.task, Task::Gather { leg: Leg::Work, .. }),
+                "{worker} is still {:?}",
+                chopping.task
+            );
+        }
+        let at: Vec<Vec2> = workers
+            .iter()
+            .map(|&w| app.world().get::<GroundPosition>(w).expect("placed").0)
+            .collect();
+        for (i, a) in at.iter().enumerate() {
+            for b in &at[i + 1..] {
+                let gap = a.distance(*b) - 2.0 * VILLAGER_BODY_RADIUS_M;
+                assert!(gap > -0.01, "{a} and {b} overlap by {}", -gap);
+            }
+        }
     }
 
     #[test]
@@ -1331,7 +1532,7 @@ mod tests {
             let mut farms = app.world_mut().query_filtered::<Entity, With<Farm>>();
             farms.single(app.world()).expect("one farm laid out")
         };
-        assert!(!app.world().resource::<NavGrid>().is_free(corner));
+        assert!(app.world().resource::<NavGrid>().is_free(corner), "flat");
 
         run_for(&mut app, Duration::from_secs(12));
         assert!(app.world().get::<Farm>(farm).expect("a farm").is_built());
@@ -1368,6 +1569,55 @@ mod tests {
         let mut farms = app.world_mut().query::<&Farm>();
         assert_eq!(farms.iter(app.world()).count(), 0);
         assert_eq!(stock(&app, ResourceKind::Wood), 150);
+    }
+
+    #[test]
+    fn a_farm_is_refused_over_another_one() {
+        let mut app = running_app(Terrain::Bare);
+        let worker = villagers(&mut app)[0];
+        let corner = building_cell(IVec2::new(4, -1));
+        // The second in the same frame, the third a frame later: both overlap the first.
+        for min in [corner, corner + IVec2::new(2, 1)] {
+            app.world_mut().write_message(PlaceFarm {
+                min,
+                builders: vec![worker],
+            });
+        }
+        app.update();
+        app.world_mut().write_message(PlaceFarm {
+            min: corner - IVec2::new(1, 2),
+            builders: vec![worker],
+        });
+        app.update();
+        let mut farms = app.world_mut().query::<&Farm>();
+        assert_eq!(farms.iter(app.world()).count(), 1);
+        assert_eq!(stock(&app, ResourceKind::Wood), 150 - FARM_COST[0].1);
+    }
+
+    #[test]
+    fn villagers_and_grunts_walk_straight_over_a_farm() {
+        let mut app = running_app(Terrain::Bare);
+        let worker = villagers(&mut app)[0];
+        let corner = building_cell(IVec2::new(4, -1));
+        app.world_mut().write_message(PlaceFarm {
+            min: corner,
+            builders: Vec::new(),
+        });
+        app.update();
+        let grid = app.world().resource::<NavGrid>();
+        let farm = Footprint::square(corner, FARM_CELLS);
+        assert!(farm.cells().all(|cell| grid.is_free(cell)));
+
+        // Sent from one side of the farm to the other, straight across it.
+        let (from, to) = (
+            cell_centre(corner + IVec2::new(-1, 1)),
+            cell_centre(corner + IVec2::new(FARM_CELLS, 1)),
+        );
+        move_to(&mut app, worker, from);
+        order(&mut app, vec![worker], Target::Ground(to));
+        app.update();
+        let route = &app.world().get::<super::Route>(worker).expect("a route").0;
+        assert_eq!(route.iter().copied().collect::<Vec<_>>(), vec![to]);
     }
 
     #[test]

@@ -60,6 +60,19 @@ Isometric pixel-art base-building survival game with run-based incremental meta-
     while keeping pace with it, since grunts never stop for villagers), farms, and training
     villagers at the Main building. Plays out `Order`, `TrainVillager` and `PlaceFarm` messages,
     so its tests need no mouse.
+  - `crowd.rs`: units can't stand in one another. Every grunt (0.35 m) and villager (0.3 m) has
+    a round `Body`; after the `Simulation` systems move them, `separate_bodies` pushes apart any
+    two that overlap, never onto a blocked cell or against the building's walls. A grunt striking
+    the wall is `Anchored`: it holds its place and others sidestep round it, so a pack spreads
+    along the wall. A villager held back by a crowd (`Body::crowded`) within 1 m of where it is
+    walking counts as there. Pushing is the last resort: `separate_bodies` also records in the
+    `Crowd` resource where every body is and how fast it goes, and walkers ask `Crowd::steer` for
+    a heading that keeps clear of anyone they would meet within a second (velocity-obstacle
+    style, never onto blocked ground), so they walk round others instead of sliding through.
+    Villagers sent to work something each take their own free cell of its `Footprint::ring`
+    (`economy::Spots`, skipping cells where someone stands still: `Crowd::taken`), so several
+    on one tree work it side by side. Fallen grunts lose their body. Farms block no cell of the
+    `NavGrid`: everyone walks over them, and `farm_fits` checks other farms itself.
   - `control.rs`: the mouse (AoE2-style select, box-select, right-click orders, farm placement),
     the stock bar and the command panel. It turns clicks into `economy.rs` messages; a right-click
     on a grunt sends the selected villagers to fight it. A grunt, a tree, an ore node or a farm can be clicked to look at it (selected on its own, no commands);

@@ -765,7 +765,8 @@ fn facing_row_of(facing: Vec2) -> usize {
     direction_sector(to_screen(facing))
 }
 
-/// Walks while it walks, strikes while it strikes, and dies once it has fallen.
+/// Walks while it walks, swings while it swings, idles at the wall between two blows, and dies
+/// once it has fallen.
 #[expect(
     clippy::needless_pass_by_value,
     reason = "Res<T> is a Bevy SystemParam; systems take it by value, not by reference"
@@ -777,15 +778,16 @@ fn facing_row_of(facing: Vec2) -> usize {
 )]
 fn pick_grunt_clips(
     art: Res<Art>,
-    mut grunts: Query<(&mut ClipPlayer, Has<Striking>, Has<Fallen>), With<GruntArt>>,
+    mut grunts: Query<(&mut ClipPlayer, Option<&Striking>, Has<Fallen>), With<GruntArt>>,
 ) {
     for (mut player, striking, fallen) in &mut grunts {
-        let clip = if fallen {
-            art.death
-        } else if striking {
-            art.attack
-        } else {
-            art.walk
+        // A grunt at the wall swings, then stands idle until its next swing: switching back to
+        // the attack clip starts it from its first frame.
+        let clip = match striking {
+            _ if fallen => art.death,
+            Some(striking) if striking.is_swinging() => art.attack,
+            Some(_) => art.idle,
+            None => art.walk,
         };
         player.play(clip);
     }

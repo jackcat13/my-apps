@@ -293,7 +293,7 @@ whenever its size changes.
 | death clip 8 frames at 10 fps | `run::FALLEN_LIFETIME`, `world::FALLEN_FADE` | The body has fallen before it fades out. |
 | `main_building.FOOTPRINT_HALF = 2.15` | `run::BUILDING_FOOTPRINT_HALF_M` | Grunts strike at the plinth, not in mid-air or inside the wall. |
 | `villager.SPEED = 1.5`, `CYCLE = 0.8`, walk clip 8 frames at 10 fps | `economy::VILLAGER_WALK_SPEED_M = 1.5` | Feet do not slide on the ground. |
-| `farm.HALF = 1.5` | `economy::FARM_CELLS = 3`, `control::FARM_SILHOUETTE` | The field covers the cells it blocks, and clicks land on the plot drawn. |
+| `farm.HALF = 1.5` | `economy::FARM_CELLS = 3`, `control::FARM_SILHOUETTE` | The field covers the cells it takes up (walked over, never built over), and clicks land on the plot drawn. |
 | trees and ores fit in one 1 m cell at their base | `economy::deposit` (`Footprint::cell`) | Villagers stop beside the trunk or heap, not inside it. |
 | ground tile 1024×512 | `world::GROUND_TILE_PX` | Tiling and the building ground layer stay aligned. |
 

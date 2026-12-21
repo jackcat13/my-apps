@@ -2,6 +2,7 @@
 
 mod camera;
 mod control;
+mod crowd;
 mod economy;
 mod health_bar;
 mod hud;
