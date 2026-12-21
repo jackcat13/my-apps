@@ -1,6 +1,7 @@
 # Shared Cargo config (cargo searches parent directories).
 # No shared target-dir on purpose: projects have separate lockfiles, and a shared
-# target dir would make parallel builds block on each other's lock.
+# target dir would make parallel builds block on each other's lock. A new git worktree reuses the
+# main checkout's builds through `just warm` instead (docs/adr/0007-warm-worktree-builds.md).
 
 [cargo-new]
 # The monorepo already is the git repo; never create nested repos.
