@@ -16,6 +16,7 @@
 use core::cmp::Reverse;
 use core::f32::consts::FRAC_1_SQRT_2;
 use std::collections::{BinaryHeap, HashMap};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use bevy::prelude::*;
 
@@ -39,6 +40,9 @@ const LINE_STEP_M: f32 = 0.25;
 const MAX_LEG_M: f32 = 24.0;
 /// Most cells an A* search looks at before settling for the closest it got.
 const SEARCH_LIMIT: usize = 30_000;
+/// Most freed cells [`NavGrid`] remembers for the [`FlowField`] to catch up on. Past that, the
+/// field is rebuilt from scratch instead.
+const OPENED_LIMIT: usize = 4_096;
 
 /// The 8 neighbours of a cell and what stepping to each costs.
 const NEIGHBOURS: [(IVec2, u32); 8] = [
@@ -165,20 +169,36 @@ fn octile(gap: IVec2) -> u32 {
 
 /// Which cells something stands on. A cell can hold more than one thing for a moment (a farm laid
 /// over a villager's last tree stump is refused, but counting keeps unblocking honest), so each
-/// keeps a count. Every change bumps [`NavGrid::version`], which tells the [`FlowField`] to redo
-/// itself.
+/// keeps a count. Every change bumps the grid's version, which tells the [`FlowField`] to catch
+/// up.
+///
+/// Catching up is cheap when cells only came free (a tree felled, a node mined out): the grid
+/// remembers which, and the field lowers the distances round them. A cell that got blocked can
+/// lengthen walks anywhere behind it, so the field rebuilds from scratch then.
 #[derive(Resource, Debug, Clone)]
 pub(crate) struct NavGrid {
     blocked: Vec<u8>,
+    /// Tells this grid from every other one made, whose versions count up from the same start.
+    id: u64,
     version: u64,
+    /// A [`FlowField`] older than this version has to be rebuilt from scratch.
+    rebuild_from: u64,
+    /// Cells that came free since `rebuild_from`, each with the version that freed it, oldest
+    /// first.
+    opened: Vec<(u64, IVec2)>,
 }
 
 impl Default for NavGrid {
     fn default() -> Self {
+        /// The id the next grid gets.
+        static NEXT_ID: AtomicU64 = AtomicU64::new(0);
         let cells = usize::try_from(MAP_CELLS * MAP_CELLS).unwrap_or(0);
         Self {
             blocked: vec![0; cells],
+            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
             version: 0,
+            rebuild_from: 0,
+            opened: Vec::new(),
         }
     }
 }
@@ -207,26 +227,60 @@ impl NavGrid {
         footprint.cells().all(|cell| self.is_free(cell))
     }
 
+    /// Frees every cell, for a new map. Unlike a fresh [`NavGrid::default`], the version keeps
+    /// counting on, so a [`FlowField`] left over from the last map can never pass for current.
+    pub(crate) fn clear(&mut self) {
+        self.blocked.fill(0);
+        self.changed_everywhere();
+    }
+
     pub(crate) fn block(&mut self, footprint: Footprint) {
+        let mut closed = false;
         for cell in footprint.cells() {
             if let Some(count) = Self::index(cell).and_then(|i| self.blocked.get_mut(i)) {
+                closed |= *count == 0;
                 *count = count.saturating_add(1);
             }
         }
-        self.version = self.version.wrapping_add(1);
+        if closed {
+            self.changed_everywhere();
+        } else {
+            self.version += 1;
+        }
     }
 
     pub(crate) fn unblock(&mut self, footprint: Footprint) {
+        self.version += 1;
         for cell in footprint.cells() {
-            if let Some(count) = Self::index(cell).and_then(|i| self.blocked.get_mut(i)) {
-                *count = count.saturating_sub(1);
+            if let Some(count) = Self::index(cell).and_then(|i| self.blocked.get_mut(i))
+                && *count > 0
+            {
+                *count -= 1;
+                if *count == 0 {
+                    self.opened.push((self.version, cell));
+                }
             }
         }
-        self.version = self.version.wrapping_add(1);
+        if self.opened.len() > OPENED_LIMIT {
+            self.changed_everywhere();
+        }
     }
 
-    pub(crate) const fn version(&self) -> u64 {
-        self.version
+    /// Moves the version on past a change the [`FlowField`] can't catch up on cell by cell.
+    fn changed_everywhere(&mut self) {
+        self.version += 1;
+        self.rebuild_from = self.version;
+        self.opened.clear();
+    }
+
+    /// The cells that came free after `version`, if the grid still remembers them all: `None`
+    /// when something since then needs a rebuild from scratch.
+    fn opened_since(&self, version: u64) -> Option<impl Iterator<Item = IVec2> + '_> {
+        if version < self.rebuild_from || version > self.version {
+            return None;
+        }
+        let newer = self.opened.partition_point(|&(freed, _)| freed <= version);
+        Some(self.opened.iter().skip(newer).map(|&(_, cell)| cell))
     }
 
     /// The neighbours of `cell` a unit can step to, and what each step costs: free cells, and
@@ -298,15 +352,39 @@ fn ring_cells(centre: IVec2, ring: i32) -> impl Iterator<Item = IVec2> {
     })
 }
 
-/// Every cell's walking cost to the Main building, for grunts. Rebuilt whenever the
-/// [`NavGrid`] changes.
+/// Every cell's walking cost to the Main building, for grunts. Kept up to date with the
+/// [`NavGrid`] as it changes.
 #[derive(Resource, Debug, Default)]
 pub(crate) struct FlowField {
     distance: Vec<u32>,
+    /// The id of the grid the field was worked out on.
+    grid: u64,
+    /// That grid's version when the field was last brought up to date with it.
     version: Option<u64>,
 }
 
 impl FlowField {
+    /// Brings the field up to date with `grid`: cell by cell when cells only came free since it
+    /// was last brought up to date, from scratch otherwise.
+    fn catch_up(&mut self, grid: &NavGrid, goal: Footprint) {
+        if self.grid != grid.id {
+            self.version = None;
+        }
+        if self.version == Some(grid.version) {
+            return;
+        }
+        let opened = self.version.and_then(|version| grid.opened_since(version));
+        match opened {
+            Some(cells) => {
+                for cell in cells {
+                    self.open(grid, goal, cell);
+                }
+                self.version = Some(grid.version);
+            }
+            None => self.compute(grid, goal),
+        }
+    }
+
     /// Costs from every cell to the cells touching `goal`, by Dijkstra's algorithm.
     fn compute(&mut self, grid: &NavGrid, goal: Footprint) {
         self.distance.clear();
@@ -322,6 +400,42 @@ impl FlowField {
                 open.push(Reverse((0, i)));
             }
         }
+        self.spread(grid, open);
+        self.grid = grid.id;
+        self.version = Some(grid.version);
+    }
+
+    /// Lowers distances after `cell` came free. Every step that opens up has an end within one
+    /// cell of it: steps onto `cell` itself, and diagonal steps that no longer cut its corner. So
+    /// each cell round it takes the best its neighbours now offer, and whatever got shorter
+    /// spreads outward as in [`FlowField::compute`]. Nothing gets longer, so nothing else changes.
+    fn open(&mut self, grid: &NavGrid, goal: Footprint, cell: IVec2) {
+        let mut open = BinaryHeap::new();
+        for y in -1..=1 {
+            for x in -1..=1 {
+                let near = cell + IVec2::new(x, y);
+                let Some(i) = NavGrid::index(near).filter(|_| grid.is_free(near)) else {
+                    continue;
+                };
+                let best = if goal.touches(near) {
+                    0
+                } else {
+                    grid.steps(near)
+                        .map(|(next, step)| self.distance(next).saturating_add(step))
+                        .min()
+                        .unwrap_or(FAR)
+                };
+                if best < self.distance[i] {
+                    self.distance[i] = best;
+                    open.push(Reverse((best, i)));
+                }
+            }
+        }
+        self.spread(grid, open);
+    }
+
+    /// Dijkstra's algorithm from the cells in `open`, whose distances are already set.
+    fn spread(&mut self, grid: &NavGrid, mut open: BinaryHeap<Reverse<(u32, usize)>>) {
         while let Some(Reverse((cost, i))) = open.pop() {
             if cost > self.distance[i] {
                 continue;
@@ -337,7 +451,6 @@ impl FlowField {
                 }
             }
         }
-        self.version = Some(grid.version);
     }
 
     fn distance(&self, cell: IVec2) -> u32 {
@@ -395,15 +508,13 @@ impl FlowField {
     }
 }
 
-/// Rebuilds the [`FlowField`] after anything was placed on or cleared off the map.
+/// Brings the [`FlowField`] up to date after anything was placed on or cleared off the map.
 #[expect(
     clippy::needless_pass_by_value,
     reason = "Res<T> is a Bevy SystemParam; systems take it by value, not by reference"
 )]
 pub(crate) fn refresh_flow_field(grid: Res<NavGrid>, mut field: ResMut<FlowField>) {
-    if field.version != Some(grid.version()) {
-        field.compute(&grid, building_footprint());
-    }
+    field.catch_up(&grid, building_footprint());
 }
 
 /// Where a villager's walk ends.
@@ -536,6 +647,7 @@ mod tests {
         find_path, rotate,
     };
     use crate::iso::square_distance;
+    use crate::map::SplitMix64;
     use crate::run::BUILDING_FOOTPRINT_HALF_M;
 
     fn grid_with_building() -> NavGrid {
@@ -700,10 +812,84 @@ mod tests {
         let mut grid = NavGrid::default();
         let farm = Footprint::square(IVec2::new(50, 50), 3);
         grid.block(farm);
-        let blocked = grid.version();
+        let blocked = grid.version;
         assert!(!grid.fits(farm));
         grid.unblock(farm);
         assert!(grid.fits(farm));
-        assert_ne!(grid.version(), blocked);
+        assert_ne!(grid.version, blocked);
+    }
+
+    /// A field kept up to date cell by cell, beside one rebuilt from scratch: they must agree.
+    fn assert_caught_up(field: &mut FlowField, grid: &NavGrid) {
+        field.catch_up(grid, building_footprint());
+        let mut rebuilt = FlowField::default();
+        rebuilt.compute(grid, building_footprint());
+        assert_eq!(field.version, Some(grid.version));
+        assert!(
+            field.distance == rebuilt.distance,
+            "the field drifted from a rebuild"
+        );
+    }
+
+    #[test]
+    fn felling_trees_updates_the_flow_as_a_rebuild_would() {
+        let mut grid = grid_with_building();
+        // A thick wood round the building, with every gap shape a felled tree can leave: dense
+        // enough that a tree is often the one corner a diagonal step was cutting.
+        let mut rng = SplitMix64::new(11);
+        let mut wood: Vec<IVec2> = (150..235)
+            .flat_map(|x| (150..235).map(move |y| IVec2::new(x, y)))
+            .filter(|&cell| grid.is_free(cell) && !building_footprint().touches(cell))
+            .filter(|_| rng.unit() < 0.45)
+            .collect();
+        for &tree in &wood {
+            grid.block(Footprint::cell(tree));
+        }
+        let mut field = FlowField::default();
+        assert_caught_up(&mut field, &grid);
+
+        // Felled in a random order, a few between each check.
+        for i in (1..wood.len()).rev() {
+            let j = usize::try_from(rng.next_u64() % (i as u64 + 1)).unwrap_or(0);
+            wood.swap(i, j);
+        }
+        for felled in wood.chunks(7).take(40) {
+            for &tree in felled {
+                grid.unblock(Footprint::cell(tree));
+            }
+            assert_caught_up(&mut field, &grid);
+        }
+
+        // A farm laid over a stump: the cell is only free once both are gone.
+        let stump = Footprint::cell(wood[300]);
+        grid.block(stump);
+        assert_caught_up(&mut field, &grid);
+        grid.unblock(stump);
+        assert_caught_up(&mut field, &grid);
+        grid.unblock(stump);
+        assert_caught_up(&mut field, &grid);
+    }
+
+    #[test]
+    fn a_new_map_never_passes_for_the_last_one() {
+        let mut grid = grid_with_building();
+        let mut field = FlowField::default();
+        field.catch_up(&grid, building_footprint());
+
+        grid.clear();
+        grid.block(Footprint::square(IVec2::new(100, 100), 40));
+        assert_caught_up(&mut field, &grid);
+    }
+
+    #[test]
+    fn a_grid_put_in_another_ones_place_never_passes_for_it() {
+        let first = grid_with_building();
+        let mut field = FlowField::default();
+        field.catch_up(&first, building_footprint());
+
+        let mut second = NavGrid::default();
+        second.block(Footprint::square(IVec2::new(100, 100), 40));
+        assert_eq!(second.version, first.version);
+        assert_caught_up(&mut field, &second);
     }
 }

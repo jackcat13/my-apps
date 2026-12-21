@@ -265,9 +265,10 @@ noise on a torus (`Toon.periodic`), and every scattered prop is placed together 
 the neighbouring lattice cells. A tile corner sits at the world origin, the same grid the building
 ground layer uses. Props stay `BUILDING_CLEARANCE` metres away from the footprint.
 
-The game draws the tile with `SpriteImageMode::Tiled` across `world.rs::ground_size()`, which
-covers the camera's pan range plus a screen. Bevy cuts a tiled sprite into one quad per tile on
-the CPU (about 200 here), once at spawn.
+The game draws the tile with `SpriteImageMode::Tiled` across `world.rs::ground_layout()`, which
+covers the camera's view in whole tiles round a tile corner, so the tiles stay on that lattice as
+the view moves. Bevy cuts a tiled sprite into one quad per tile on the CPU (a few dozen here)
+whenever its size changes.
 
 ---
 

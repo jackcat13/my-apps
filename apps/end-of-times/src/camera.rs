@@ -24,9 +24,8 @@ const CAMERA_PAN_SPEED: f32 = 500.0;
 const EDGE_PAN_MARGIN_PX: f32 = 24.0;
 /// How far from the building at the world origin the camera can pan, in screen pixels each way:
 /// out to the map's corners (`nav::MAP_HALF_M` along each model axis, so √2 times that along the
-/// screen's), which also takes in the whole spawn ring. `pub(crate)` so `world::ground_size` can
-/// lay the ground out past it, far enough that its edge never shows.
-pub(crate) const CAMERA_PAN_LIMIT: Vec2 = Vec2::new(
+/// screen's), which also takes in the whole spawn ring.
+const CAMERA_PAN_LIMIT: Vec2 = Vec2::new(
     MAP_HALF_M * SQRT_2 * PX_PER_M_ACROSS,
     MAP_HALF_M * SQRT_2 * PX_PER_M_DEEP,
 );
