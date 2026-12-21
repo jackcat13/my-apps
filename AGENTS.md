@@ -57,6 +57,13 @@ from inside the project folder, and `just` recipes from the repo root.
 9. **A crash fix comes with a regression test** that failed before the fix.
 10. **New dependencies come from `docs/stack.md`.** Anything else needs a reason in the app's
     `AGENTS.md`. Never add a banned crate or a non-permissive licence.
+11. **Every new task starts in its own git worktree, cut from an up-to-date `main`.** Before the
+    first edit of a new implementation, bug fix, refactor or doc change: fetch `origin/main`, then
+    create a worktree under `.claude/worktrees/<task-name>` on a new branch based on `origin/main`
+    (in Claude Code, `EnterWorktree` does both). Never edit in the main checkout, and never work in
+    a worktree another conversation created: each conversation owns its own directory and branch,
+    so several can run in parallel without conflicts. Follow-ups in the same conversation stay in
+    that conversation's worktree. Run `cargo` and `just` from inside it.
 
 ## Registry
 

@@ -22,7 +22,7 @@ use bevy::window::PrimaryWindow;
 
 use crate::economy::{
     FARM_CELLS, FARM_COST, Farm, MAX_TRAINING_QUEUE, Order, PlaceFarm, ResourceKind, ResourceNode,
-    Stock, Target, TrainVillager, Training, VILLAGER_COST, Villager, farm_fits,
+    Route, Stock, Target, Task, TrainVillager, Training, VILLAGER_COST, Villager, farm_fits,
 };
 use crate::hud::BUILDING_SILHOUETTE;
 use crate::iso::{GroundPosition, Silhouette, to_ground, to_screen};
@@ -64,6 +64,16 @@ const FARM_SILHOUETTE: Silhouette = Silhouette {
 
 /// The selection ring under a villager's feet, as half its width and height in screen pixels.
 const RING_HALF_SIZE: Vec2 = Vec2::new(14.0, 7.0);
+
+/// How opaque the dotted line from a selected villager to what it is busy with, and the cross on
+/// that, are drawn: faint enough to read as a hint under the solid selection ring.
+const TASK_ALPHA: f32 = 0.5;
+/// The dotted line's dots and the gaps between them, in screen pixels along it.
+const TASK_DOT_PX: f32 = 2.0;
+const TASK_GAP_PX: f32 = 4.0;
+/// How far each arm of the cross on a villager's target reaches from its centre, in metres along
+/// the models' X/Y axes, so it lies flat on the ground like a footprint's outline.
+const TASK_CROSS_ARM_M: f32 = 0.45;
 
 /// The panel and the stock readout: the darkness they stand in, like the menu's column.
 const PANEL_ALPHA: f32 = 0.82;
@@ -192,6 +202,7 @@ impl Plugin for ControlPlugin {
                     style_command_buttons,
                     update_texts,
                     draw_overlays,
+                    draw_tasks,
                 )
                     .chain()
                     .before(Simulation)
@@ -771,6 +782,94 @@ fn draw_overlays(
     }
 }
 
+/// For each selected villager that is busy, a faint dotted line from its ring to what it works on
+/// (the tree, ore node or farm it gathers from, the farm it builds, or where it is walking to), and
+/// a faint cross on that, so what it is doing reads at a glance.
+fn draw_tasks(
+    mut gizmos: Gizmos,
+    selected: Query<(&Villager, &Route, &GroundPosition), With<Selected>>,
+    places: Query<&GroundPosition>,
+) {
+    let colour = EMBER5.with_alpha(TASK_ALPHA);
+    let mut crossed: Vec<Vec2> = Vec::new();
+    for (villager, route, ground) in &selected {
+        let Some(target) = task_target(villager.task, route, |thing| {
+            places.get(thing).ok().map(|place| place.0)
+        }) else {
+            continue;
+        };
+        let (from, to) = (to_screen(ground.0), to_screen(target));
+        for (a, b) in dots(ring_edge(from, to), to) {
+            gizmos.line_2d(a, b, colour);
+        }
+        if !crossed.contains(&target) {
+            crossed.push(target);
+            for [a, b] in cross_arms(target) {
+                gizmos.line_2d(to_screen(a), to_screen(b), colour);
+            }
+        }
+    }
+}
+
+/// The ground point a villager busy with `task` works toward: what it gathers from or builds (its
+/// ground point from `place`), or the end of its walk. `None` when it is idle, or what it works
+/// on is gone.
+fn task_target(task: Task, route: &Route, place: impl Fn(Entity) -> Option<Vec2>) -> Option<Vec2> {
+    match task {
+        Task::Idle => None,
+        Task::Walk => route.0.back().copied(),
+        Task::Gather { target, .. } => place(target),
+        Task::Build { site } => place(site),
+    }
+}
+
+/// Where the line from a villager standing at screen point `centre` toward `toward` leaves its
+/// selection ring, so the line doesn't cross its feet. `toward` itself if that lies inside the
+/// ring, leaving no line to draw.
+fn ring_edge(centre: Vec2, toward: Vec2) -> Vec2 {
+    let offset = toward - centre;
+    let scaled = offset / RING_HALF_SIZE;
+    let reach = scaled.length();
+    if reach <= 1.0 {
+        return toward;
+    }
+    centre + offset / reach
+}
+
+/// The dots of a dotted line from `from` to `to` (screen points), each [`TASK_DOT_PX`] long with
+/// [`TASK_GAP_PX`] between them, the first starting at `from` and none running past `to`.
+fn dots(from: Vec2, to: Vec2) -> impl Iterator<Item = (Vec2, Vec2)> {
+    let length = from.distance(to);
+    let direction = (to - from).normalize_or_zero();
+    let step = TASK_DOT_PX + TASK_GAP_PX;
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a non-negative on-screen length over a few pixels: far below u32::MAX"
+    )]
+    let count = (length / step).ceil() as u32;
+    (0..count).map(move |index| {
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "a dot count along one screen-sized line: far below 2^24"
+        )]
+        let start = index as f32 * step;
+        let end = (start + TASK_DOT_PX).min(length);
+        (from + direction * start, from + direction * end)
+    })
+}
+
+/// The two arms of the cross marking `centre` (a ground point), as ground-point pairs along the
+/// models' X/Y axes: a diagonal cross on screen lying flat on the ground.
+fn cross_arms(centre: Vec2) -> [[Vec2; 2]; 2] {
+    let x_axis = Vec2::new(1.0, 1.0).normalize() * TASK_CROSS_ARM_M;
+    let y_axis = Vec2::new(1.0, -1.0).normalize() * TASK_CROSS_ARM_M;
+    [
+        [centre - x_axis, centre + x_axis],
+        [centre - y_axis, centre + y_axis],
+    ]
+}
+
 /// The diamond `footprint` covers on screen.
 fn outline(gizmos: &mut Gizmos, footprint: Footprint, colour: Color) {
     let [a, b, c, d] = footprint.corners().map(to_screen);
@@ -782,14 +881,112 @@ mod tests {
     use bevy::prelude::*;
 
     use super::{
-        Command, FARM_SILHOUETTE, ORE_SILHOUETTE, PANEL_INSET, PANEL_PADDING, STOCK_NAME_WIDTH,
-        STOCK_ROW_GAP, STOCK_TOP, Selection, TREE_SILHOUETTE, VILLAGER_SILHOUETTE, farm_site,
-        frontmost, in_box, training_line,
+        Command, FARM_SILHOUETTE, ORE_SILHOUETTE, PANEL_INSET, PANEL_PADDING, RING_HALF_SIZE,
+        STOCK_NAME_WIDTH, STOCK_ROW_GAP, STOCK_TOP, Selection, TASK_CROSS_ARM_M, TASK_DOT_PX,
+        TASK_GAP_PX, TREE_SILHOUETTE, VILLAGER_SILHOUETTE, cross_arms, dots, farm_site, frontmost,
+        in_box, ring_edge, task_target, training_line,
     };
-    use crate::economy::{FARM_CELLS, Stock, Training};
-    use crate::iso::to_screen;
+    use crate::economy::{FARM_CELLS, Leg, ResourceKind, Route, Stock, Task, Training};
+    use crate::iso::{square_distance, to_screen};
     use crate::menu::UI_PX;
     use crate::nav::cell_centre;
+
+    #[test]
+    fn a_busy_villager_points_at_what_it_works_on_or_where_it_walks() {
+        let mut world = World::new();
+        let tree = world.spawn_empty().id();
+        let site = world.spawn_empty().id();
+        let felled = world.spawn_empty().id();
+        let place = |thing: Entity| {
+            if thing == tree {
+                Some(Vec2::new(3.0, 1.0))
+            } else if thing == site {
+                Some(Vec2::new(-4.0, 2.0))
+            } else {
+                None
+            }
+        };
+        let route = Route([Vec2::new(1.0, 1.0), Vec2::new(5.0, 6.0)].into());
+        let gather = |target| Task::Gather {
+            target,
+            kind: ResourceKind::Wood,
+            leg: Leg::Back,
+        };
+
+        assert_eq!(task_target(Task::Idle, &route, place), None);
+        assert_eq!(
+            task_target(Task::Walk, &route, place),
+            Some(Vec2::new(5.0, 6.0)),
+            "a walk points at where it ends"
+        );
+        assert_eq!(
+            task_target(gather(tree), &route, place),
+            Some(Vec2::new(3.0, 1.0)),
+            "a gatherer points at its tree even while carrying a load home"
+        );
+        assert_eq!(
+            task_target(Task::Build { site }, &route, place),
+            Some(Vec2::new(-4.0, 2.0))
+        );
+        assert_eq!(task_target(gather(felled), &route, place), None);
+        assert_eq!(task_target(Task::Walk, &Route::default(), place), None);
+    }
+
+    #[test]
+    fn the_line_is_dotted_from_its_start_and_stops_at_its_end() {
+        let from = Vec2::new(10.0, 5.0);
+        let to = Vec2::new(10.0 + 13.0, 5.0);
+        let drawn: Vec<_> = dots(from, to).collect();
+        let step = TASK_DOT_PX + TASK_GAP_PX;
+        assert_eq!(drawn.len(), 3, "13 px holds dots at 0, 6 and 12 px");
+        assert_eq!(drawn[0], (from, from + Vec2::X * TASK_DOT_PX));
+        assert_eq!(drawn[1].0, from + Vec2::X * step);
+        assert_eq!(
+            drawn[2],
+            (from + Vec2::X * 2.0 * step, to),
+            "the last dot is cut at the end"
+        );
+        assert_eq!(dots(to, to).count(), 0, "no line, no dots");
+    }
+
+    #[test]
+    fn the_line_leaves_from_the_edge_of_the_selection_ring() {
+        let centre = Vec2::new(100.0, -40.0);
+        assert_eq!(
+            ring_edge(centre, centre + Vec2::new(200.0, 0.0)),
+            centre + Vec2::new(RING_HALF_SIZE.x, 0.0)
+        );
+        assert_eq!(
+            ring_edge(centre, centre + Vec2::new(0.0, -50.0)),
+            centre + Vec2::new(0.0, -RING_HALF_SIZE.y)
+        );
+        let inside = centre + Vec2::new(3.0, 1.0);
+        assert_eq!(
+            ring_edge(centre, inside),
+            inside,
+            "nothing to draw inside the ring"
+        );
+    }
+
+    #[test]
+    fn the_cross_lies_flat_on_the_ground_round_its_target() {
+        let centre = Vec2::new(7.5, -2.5);
+        for [a, b] in cross_arms(centre) {
+            assert!(
+                (a.midpoint(b) - centre).length() < 1e-5,
+                "each arm is centred on it"
+            );
+            for end in [a, b] {
+                let reach = square_distance(end - centre);
+                assert!((reach - TASK_CROSS_ARM_M).abs() < 1e-5, "{reach}");
+            }
+            let on_screen = to_screen(b) - to_screen(a);
+            assert!(
+                on_screen.x.abs() > 1.0 && on_screen.y.abs() > 1.0,
+                "an arm runs along a footprint's edge, diagonally on screen: {on_screen}"
+            );
+        }
+    }
 
     #[test]
     fn the_thing_in_front_is_picked_when_two_overlap() {
