@@ -5,13 +5,13 @@
 //! along the way is persisted the moment that happens, so it carries into the next run even
 //! if the process exits right after.
 //!
-//! Villagers gather around the building (`economy.rs`), but nothing fights back yet: there are
-//! no towers or soldiers, and grunts ignore villagers. The main building itself has no attack: it
-//! is a passive target. A grunt that reaches it strikes once, which costs the building health,
-//! then collapses, banking its essence. Defensive capabilities (walls, turrets, garrisoned
-//! units) are future player-built structures, not something the building does for free — so
-//! this slice's survive-and-earn loop runs purely on the building's health pool against the
-//! grunts' strikes, with no combat on the player's side yet.
+//! Villagers gather around the building (`economy.rs`) and can be sent to fight grunts, which
+//! takes a grunt's [`Health`] down a point a blow; one brought to nothing falls, banking its
+//! essence. Grunts ignore villagers and never hit back. The main building itself has no attack:
+//! it is a passive target. A grunt that reaches it strikes once, which costs the building health,
+//! then collapses, banking its essence all the same. Defensive capabilities (walls, turrets,
+//! garrisoned units) are future player-built structures, not something the building does for
+//! free.
 //!
 //! Grunts walk round whatever stands on the map (trees, ore, farms) by following a flow field
 //! toward the building (`nav.rs`), then straight in for the last few metres.
@@ -211,6 +211,7 @@ impl Plugin for RunPlugin {
                 Update,
                 (
                     spawn_enemies,
+                    fell_slain_enemies,
                     refresh_flow_field,
                     move_enemies,
                     start_strikes,
@@ -344,6 +345,24 @@ fn distance_to_strike_range(ground: Vec2) -> f32 {
     ground.length() * (1.0 - ENEMY_STRIKE_RANGE_M / out)
 }
 
+/// Lays down every grunt the villagers have brought to nothing (`economy.rs`), banking its essence
+/// reward as a strike would.
+fn fell_slain_enemies(
+    mut commands: Commands,
+    enemies: Query<(Entity, &Health), With<Enemy>>,
+    mut run_essence: ResMut<RunEssence>,
+) {
+    for (entity, health) in &enemies {
+        if health.current <= 0.0 {
+            run_essence.0 = run_essence.0.saturating_add(ENEMY_DARK_ESSENCE_REWARD);
+            commands
+                .entity(entity)
+                .remove::<(Enemy, Striking)>()
+                .insert(Fallen::new());
+        }
+    }
+}
+
 /// The building has no attack of its own; an enemy that reaches it stops and starts a strike.
 #[expect(
     clippy::type_complexity,
@@ -364,8 +383,7 @@ fn start_strikes(
 }
 
 /// A strike that lands costs the building health; the grunt collapses with it, banking its
-/// essence reward. A future player-built defense (wall, turret, garrisoned unit) is what will
-/// stop enemies before they get this far.
+/// essence reward. A grunt slain mid-strike never lands it: [`fell_slain_enemies`] lays it down.
 #[expect(
     clippy::needless_pass_by_value,
     reason = "Res<T> is a Bevy SystemParam; systems take it by value, not by reference"
@@ -373,16 +391,16 @@ fn start_strikes(
 fn land_strikes(
     time: Res<Time>,
     mut commands: Commands,
-    mut strikers: Query<(Entity, &mut Striking)>,
+    mut strikers: Query<(Entity, &mut Striking, &Health), Without<MainBuilding>>,
     mut building: Query<&mut Health, With<MainBuilding>>,
     mut run_essence: ResMut<RunEssence>,
 ) {
     let Ok(mut health) = building.single_mut() else {
         return;
     };
-    for (entity, mut striking) in &mut strikers {
+    for (entity, mut striking, enemy_health) in &mut strikers {
         striking.0.tick(time.delta());
-        if !striking.0.is_finished() {
+        if !striking.0.is_finished() || enemy_health.current <= 0.0 {
             continue;
         }
         health.current -= ENEMY_STRIKE_DAMAGE;
@@ -684,6 +702,29 @@ mod tests {
         let health = building_health(&mut app);
         assert!((health - (BUILDING_MAX_HEALTH - ENEMY_STRIKE_DAMAGE)).abs() < f32::EPSILON);
         assert!(app.world().get::<Enemy>(enemy).is_none());
+        assert!(app.world().get::<Fallen>(enemy).is_some());
+        assert_eq!(app.world().resource::<RunEssence>().0, 1);
+    }
+
+    #[test]
+    fn a_grunt_slain_mid_strike_falls_without_landing_it_and_banks_its_essence() {
+        let mut app = running_app();
+        let enemy = spawn_enemy_at(&mut app, Vec2::new(ENEMY_STRIKE_RANGE_M * SQRT_2, 0.0));
+        app.update();
+        assert!(app.world().get::<Striking>(enemy).is_some());
+
+        app.world_mut()
+            .get_mut::<Health>(enemy)
+            .expect("a grunt has health")
+            .current = 0.0;
+        let strike_updates = ENEMY_STRIKE_TIME.as_millis() / STEP.as_millis();
+        for _ in 0..strike_updates + 5 {
+            app.update();
+        }
+
+        assert!((building_health(&mut app) - BUILDING_MAX_HEALTH).abs() < f32::EPSILON);
+        assert!(app.world().get::<Enemy>(enemy).is_none());
+        assert!(app.world().get::<Striking>(enemy).is_none());
         assert!(app.world().get::<Fallen>(enemy).is_some());
         assert_eq!(app.world().resource::<RunEssence>().0, 1);
     }

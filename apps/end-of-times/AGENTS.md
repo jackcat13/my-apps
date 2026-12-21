@@ -30,8 +30,9 @@ Isometric pixel-art base-building survival game with run-based incremental meta-
 - Design reference: `apps/end-of-times/docs/design.md` (locked decisions, art direction, open
   threads).
 - Modules:
-  - `run.rs`: the run's gameplay (spawning, moving and striking grunts, the Main building's
-    health, the end of a run). It spawns entities with no art, so its tests need no images.
+  - `run.rs`: the run's gameplay (spawning, moving and striking grunts, laying down the ones
+    villagers slay, the Main building's health, the end of a run). It spawns entities with no
+    art, so its tests need no images.
   - `iso.rs`: the projection the art is baked with. Gameplay positions are `GroundPosition`s in
     metres on the ground, and `place_on_screen` derives each `Transform` from them (y-sorted by
     depth).
@@ -55,11 +56,13 @@ Isometric pixel-art base-building survival game with run-based incremental meta-
     140 ms in a debug build, which showed as a hitch at every felled tree). Blocking a cell, or a
     new grid, still rebuilds it.
   - `economy.rs`: the stock, villagers and what they do (gather, carry 10 back to the Main
-    building, build and farm), farms, and training villagers at the Main building. Plays out
-    `Order`, `TrainVillager` and `PlaceFarm` messages, so its tests need no mouse.
+    building, build, farm, and fight grunts: chase one, then 1 damage per swing of the work clip
+    while keeping pace with it, since grunts never stop for villagers), farms, and training
+    villagers at the Main building. Plays out `Order`, `TrainVillager` and `PlaceFarm` messages,
+    so its tests need no mouse.
   - `control.rs`: the mouse (AoE2-style select, box-select, right-click orders, farm placement),
-    the stock bar and the command panel. It turns clicks into `economy.rs` messages. A grunt, a
-    tree, an ore node or a farm can be clicked to look at it (selected on its own, no commands);
+    the stock bar and the command panel. It turns clicks into `economy.rs` messages; a right-click
+    on a grunt sends the selected villagers to fight it. A grunt, a tree, an ore node or a farm can be clicked to look at it (selected on its own, no commands);
     a click tries units first, then what stands (building, trees, ores), then flat farms. The
     panel gives the exact health of the single thing selected: `HP current/max`, or for a tree or
     ore node what it still holds (`WOOD 41/60`). It also
