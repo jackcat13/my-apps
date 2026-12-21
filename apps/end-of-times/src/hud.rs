@@ -12,10 +12,8 @@ use bevy::prelude::*;
 use bevy::text::{FontSize, FontSmoothing};
 use bevy::window::{PrimaryWindow, Window};
 
-use crate::iso::{GroundPosition, Silhouette};
-use crate::run::{
-    AppState, BUILDING_FOOTPRINT_HALF_M, BUILDING_MAX_HEALTH, Enemy, Health, MainBuilding,
-};
+use crate::iso::GroundPosition;
+use crate::run::{AppState, Enemy};
 
 const PIXEL_FONT: &str = "fonts/PressStart2P-Regular.ttf";
 const TEXT_PRIMARY: Color = Color::srgb(0.93, 0.89, 0.95);
@@ -59,16 +57,8 @@ struct EnemyDistanceText;
 #[derive(Component, Debug)]
 struct FpsText;
 
-#[derive(Component, Debug)]
-struct BuildingHpTooltip;
-
-/// How far from the cursor the building HP tooltip is offset, so the text doesn't sit directly
-/// under (and get obscured by) the pointer.
-const HP_TOOLTIP_CURSOR_OFFSET: Vec2 = Vec2::new(16.0, 16.0);
-const HP_TOOLTIP_FONT_SIZE: f32 = 14.0;
-
-/// Owns the in-run HUD (the elapsed-time clock, the closest-enemy edge marker and the
-/// hover-over-building HP tooltip) and the always-on FPS counter. See the module doc comment
+/// Owns the in-run HUD (the elapsed-time clock and the closest-enemy edge marker) and the
+/// always-on FPS counter. See the module doc comment
 /// for why this is separate from `run::RunPlugin`.
 #[derive(Debug, Default)]
 pub struct HudPlugin;
@@ -82,12 +72,7 @@ impl Plugin for HudPlugin {
             .add_systems(OnEnter(AppState::InRun), (spawn_hud, reset_run_elapsed))
             .add_systems(
                 Update,
-                (
-                    tick_run_elapsed,
-                    update_timer_text,
-                    update_enemy_marker,
-                    update_building_hp_tooltip,
-                )
+                (tick_run_elapsed, update_timer_text, update_enemy_marker)
                     .chain()
                     .run_if(in_state(AppState::InRun)),
             );
@@ -201,7 +186,7 @@ fn spawn_hud(mut commands: Commands, asset_server: Res<AssetServer>) {
     commands.spawn((
         Text2d::new(String::new()),
         TextFont {
-            font: pixel_font.clone().into(),
+            font: pixel_font.into(),
             font_size: FontSize::Px(DISTANCE_FONT_SIZE),
             font_smoothing: FontSmoothing::None,
             ..default()
@@ -210,25 +195,6 @@ fn spawn_hud(mut commands: Commands, asset_server: Res<AssetServer>) {
         Transform::from_translation(Vec3::new(0.0, 0.0, MARKER_Z)),
         Visibility::Hidden,
         EnemyDistanceText,
-        DespawnOnExit(AppState::InRun),
-    ));
-
-    // Hidden until `update_building_hp_tooltip` finds the cursor over the building.
-    commands.spawn((
-        Node {
-            position_type: PositionType::Absolute,
-            ..default()
-        },
-        Text::new(String::new()),
-        TextFont {
-            font: pixel_font.into(),
-            font_size: FontSize::Px(HP_TOOLTIP_FONT_SIZE),
-            font_smoothing: FontSmoothing::None,
-            ..default()
-        },
-        TextColor(TEXT_PRIMARY),
-        Visibility::Hidden,
-        BuildingHpTooltip,
         DespawnOnExit(AppState::InRun),
     ));
 }
@@ -348,62 +314,6 @@ fn is_onscreen(point: Vec2, size: Vec2) -> bool {
     point.x >= 0.0 && point.x <= size.x && point.y >= 0.0 && point.y <= size.y
 }
 
-/// Shows the building's current/max HP next to the cursor while it hovers over the building (see
-/// [`is_over_building`] for the shape that counts).
-fn update_building_hp_tooltip(
-    windows: Query<&Window, With<PrimaryWindow>>,
-    camera: Query<(&Camera, &GlobalTransform)>,
-    building: Query<&Health, With<MainBuilding>>,
-    mut tooltip: Query<(&mut Node, &mut Text, &mut Visibility), With<BuildingHpTooltip>>,
-) {
-    let Ok((mut node, mut text, mut visibility)) = tooltip.single_mut() else {
-        return;
-    };
-    let (Ok(window), Ok((camera, camera_transform)), Ok(health)) =
-        (windows.single(), camera.single(), building.single())
-    else {
-        *visibility = Visibility::Hidden;
-        return;
-    };
-    let Some(cursor) = window.cursor_position() else {
-        *visibility = Visibility::Hidden;
-        return;
-    };
-    let Ok(cursor_world) = camera.viewport_to_world_2d(camera_transform, cursor) else {
-        *visibility = Visibility::Hidden;
-        return;
-    };
-
-    // The Main building stands on the world origin.
-    if !is_over_building(cursor_world) {
-        *visibility = Visibility::Hidden;
-        return;
-    }
-
-    node.left = Val::Px(cursor.x + HP_TOOLTIP_CURSOR_OFFSET.x);
-    node.top = Val::Px(cursor.y + HP_TOOLTIP_CURSOR_OFFSET.y);
-    text.0 = format!("{:.0}/{:.0} HP", health.current, BUILDING_MAX_HEALTH);
-    *visibility = Visibility::Visible;
-}
-
-/// How tall the hover target reaches above the building's base, in metres: between the eaves
-/// (4.5 m) and the roof's apex (7 m) in `tools/art-rig/eot/assets/main_building.py`, where the
-/// roof narrows.
-const BUILDING_HOVER_HEIGHT_M: f32 = 5.5;
-
-/// Whether `offset`, in screen pixels from the building's centre (+y up), falls on the building
-/// as drawn (see [`BUILDING_SILHOUETTE`]).
-fn is_over_building(offset: Vec2) -> bool {
-    BUILDING_SILHOUETTE.covers(offset)
-}
-
-/// The building as drawn: its square base swept straight up by [`BUILDING_HOVER_HEIGHT_M`].
-/// `pub(crate)` so `control.rs` picks the building by the same shape the tooltip hovers.
-pub(crate) const BUILDING_SILHOUETTE: Silhouette = Silhouette {
-    half_m: BUILDING_FOOTPRINT_HALF_M,
-    height_m: BUILDING_HOVER_HEIGHT_M,
-};
-
 /// Clamps `point` to the rectangle `[margin, size.x - margin] x [margin, size.y - margin]`,
 /// moving it straight back toward `center` along the line between them — used so the enemy
 /// marker sits on the window's edge rather than off-screen, without changing its direction from
@@ -433,13 +343,7 @@ fn clamp_to_window_edge(center: Vec2, point: Vec2, size: Vec2) -> Vec2 {
 
 #[cfg(test)]
 mod tests {
-    use core::f32::consts::SQRT_2;
-
-    use super::{
-        BUILDING_HOVER_HEIGHT_M, clamp_to_window_edge, format_mm_ss, is_onscreen, is_over_building,
-    };
-    use crate::iso::{PX_PER_M_UP, to_screen};
-    use crate::run::BUILDING_FOOTPRINT_HALF_M;
+    use super::{clamp_to_window_edge, format_mm_ss, is_onscreen};
     use bevy::prelude::Vec2;
     use core::time::Duration;
 
@@ -483,21 +387,5 @@ mod tests {
         assert!(!is_onscreen(Vec2::new(810.0, 300.0), size));
         assert!(!is_onscreen(Vec2::new(400.0, -10.0), size));
         assert!(!is_onscreen(Vec2::new(400.0, 610.0), size));
-    }
-
-    #[test]
-    fn hovering_counts_over_the_drawn_building_and_nowhere_else() {
-        let corner = SQRT_2 * BUILDING_FOOTPRINT_HALF_M;
-        let front = to_screen(Vec2::new(0.0, corner));
-        let right = to_screen(Vec2::new(corner, 0.0));
-        let top = Vec2::new(0.0, BUILDING_HOVER_HEIGHT_M * PX_PER_M_UP - front.y);
-
-        assert!(is_over_building(Vec2::ZERO));
-        assert!(is_over_building(front + Vec2::Y));
-        assert!(!is_over_building(front - Vec2::Y));
-        assert!(is_over_building(right - Vec2::X));
-        assert!(!is_over_building(right + Vec2::X));
-        assert!(is_over_building(top - Vec2::Y));
-        assert!(!is_over_building(top + Vec2::Y));
     }
 }
