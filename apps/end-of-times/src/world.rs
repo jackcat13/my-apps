@@ -32,9 +32,6 @@ const GROUND_IMAGE: &str = "images/world/ground.png";
 /// `ground.png`'s size: one tile, 32 m along each of the ground's diagonal axes.
 const GROUND_TILE_PX: Vec2 = Vec2::new(1024.0, 512.0);
 const GROUND_Z: f32 = -10.0;
-/// Half a 4K window: how far past the camera's pan range (`camera.rs`) the ground must still
-/// reach so its edge never shows, even fully panned out on a large screen.
-const GROUND_VIEW_MARGIN_PX: Vec2 = Vec2::new(1920.0, 1080.0);
 
 const BUILDING_IMAGE: &str = "images/world/main_building.png";
 const BUILDING_GROUND_IMAGE: &str = "images/world/main_building_ground.png";
@@ -80,6 +77,10 @@ pub struct WorldPlugin;
 impl Plugin for WorldPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, (load_art, spawn_ground).chain())
+            .add_systems(
+                PostUpdate,
+                keep_ground_under_view.before(TransformSystems::Propagate),
+            )
             .add_systems(
                 Update,
                 (
@@ -428,24 +429,31 @@ fn load_art(
     Ok(())
 }
 
-/// How big the ground has to be: past the camera's furthest pan by [`GROUND_VIEW_MARGIN_PX`]
-/// each way, in whole tiles. The ground is centred on the building and as many tiles reach out
-/// on each side of it, so a tile corner sits right under the building's centre, which is where
-/// the bake lines the building's own ground layer up with the tile.
-fn ground_size() -> Vec2 {
-    let reach = crate::camera::CAMERA_PAN_LIMIT + GROUND_VIEW_MARGIN_PX;
-    2.0 * (reach / GROUND_TILE_PX).ceil() * GROUND_TILE_PX
+/// Marks the ground sprite, which [`keep_ground_under_view`] keeps under the camera.
+#[derive(Component, Debug)]
+struct Ground;
+
+/// Where the ground goes and how big it is, for a view centred on `view_centre` reaching
+/// `view_half` each way: whole tiles round the tile corner nearest the view's centre, with a
+/// tile to spare past each edge. The corner keeps the tiles on the same lattice wherever the
+/// view goes, the one whose corner sits under the building's centre, where the bake lines the
+/// building's own ground layer up with the tile.
+fn ground_layout(view_centre: Vec2, view_half: Vec2) -> (Vec2, Vec2) {
+    let centre = (view_centre / GROUND_TILE_PX).round() * GROUND_TILE_PX;
+    // The corner is at most half a tile from the view's centre; the spare tile covers that.
+    let half_tiles = (view_half / GROUND_TILE_PX).ceil() + 1.0;
+    (centre, 2.0 * half_tiles * GROUND_TILE_PX)
 }
 
 /// One `Sprite` repeating the ground tile ([`SpriteImageMode::Tiled`]) rather than one entity
-/// per tile. Bevy still cuts it into one quad per tile, about five hundred at this size, which
-/// is cheap. Spawned once and kept: the menu's scene and every run stand on it.
+/// per tile. Spawned once and kept: the menu's scene and every run stand on it.
 #[expect(
     clippy::needless_pass_by_value,
     reason = "Res<T> is a Bevy SystemParam; systems take it by value, not by reference"
 )]
 fn spawn_ground(mut commands: Commands, art: Res<Art>) {
     commands.spawn((
+        Ground,
         Sprite {
             image: art.ground.clone(),
             image_mode: SpriteImageMode::Tiled {
@@ -453,11 +461,40 @@ fn spawn_ground(mut commands: Commands, art: Res<Art>) {
                 tile_y: true,
                 stretch_value: 1.0,
             },
-            custom_size: Some(ground_size()),
+            custom_size: Some(GROUND_TILE_PX * 2.0),
             ..default()
         },
         Transform::from_xyz(0.0, 0.0, GROUND_Z),
     ));
+}
+
+/// Lays the ground out under what the camera sees ([`ground_layout`]) rather than over the
+/// whole map: Bevy cuts a tiled sprite into one quad per tile and draws them all, so a
+/// screenful is a few dozen quads where the map would be hundreds. Writes only on a change, so
+/// the tiles are cut again only when the view crosses a tile or the window resizes.
+///
+/// Runs before transforms propagate, so the ground moves the same frame the camera does. The
+/// view's size can be a frame old after a resize; the spare tile hides that.
+#[expect(
+    clippy::type_complexity,
+    reason = "Bevy query filters are idiomatically inline tuples"
+)]
+fn keep_ground_under_view(
+    cameras: Query<(&Transform, &Projection), With<Camera2d>>,
+    mut grounds: Query<(&mut Transform, &mut Sprite), (With<Ground>, Without<Camera2d>)>,
+) {
+    let Ok((camera, Projection::Orthographic(projection))) = cameras.single() else {
+        return;
+    };
+    let (centre, size) = ground_layout(camera.translation.truncate(), projection.area.half_size());
+    for (mut transform, mut sprite) in &mut grounds {
+        if transform.translation.truncate() != centre {
+            transform.translation = centre.extend(GROUND_Z);
+        }
+        if sprite.custom_size != Some(size) {
+            sprite.custom_size = Some(size);
+        }
+    }
 }
 
 /// Plays one [`Clip`] of a sprite sheet, in the row for the way its entity faces.
@@ -821,15 +858,15 @@ fn fade_fallen(mut fallen: Query<(&Fallen, &mut Sprite)>) {
 mod tests {
     use core::time::Duration;
 
+    use bevy::ecs::system::RunSystemOnce;
     use bevy::prelude::*;
 
     use super::{
         BUILDING_MANIFEST, BuildingManifest, ClipPlayer, DIRECTIONS, FALLEN_FADE, FARM_MANIFEST,
-        FLAME_MANIFEST, GROUND_TILE_PX, GROUND_VIEW_MARGIN_PX, GRUNT_MANIFEST, ORES_MANIFEST,
-        OreFrames, SheetManifest, TREE_MIX, TREES_MANIFEST, VILLAGER_MANIFEST, VillagerClips,
-        anchor, direction_sector, ground_size, tree_pick,
+        FLAME_MANIFEST, GROUND_TILE_PX, GROUND_Z, GRUNT_MANIFEST, Ground, ORES_MANIFEST, OreFrames,
+        SheetManifest, TREE_MIX, TREES_MANIFEST, VILLAGER_MANIFEST, VillagerClips, anchor,
+        direction_sector, ground_layout, keep_ground_under_view, tree_pick,
     };
-    use crate::camera::CAMERA_PAN_LIMIT;
     use crate::economy::{ResourceKind, VILLAGER_WALK_SPEED_M};
     use crate::menu::TORCH_ICON_SIZE;
     use crate::nav::cell_centre;
@@ -1013,15 +1050,70 @@ mod tests {
     }
 
     #[test]
-    fn the_ground_outreaches_the_camera_in_an_even_number_of_tiles() {
-        let size = ground_size();
-        let reach = CAMERA_PAN_LIMIT + GROUND_VIEW_MARGIN_PX;
-        assert!(
-            size.x / 2.0 >= reach.x && size.y / 2.0 >= reach.y,
-            "{size:?}"
-        );
-        let tiles = size / GROUND_TILE_PX;
-        assert_eq!(tiles % 2.0, Vec2::ZERO, "{tiles:?} tiles");
+    fn the_ground_covers_the_view_on_the_buildings_tile_lattice() {
+        let views = [
+            (Vec2::ZERO, Vec2::new(640.0, 360.0)),
+            (Vec2::new(511.0, -255.0), Vec2::new(640.0, 360.0)),
+            (Vec2::new(-512.0, 256.0), Vec2::new(1920.0, 1080.0)),
+            (Vec2::new(7_300.4, -3_650.9), Vec2::new(1_000.0, 2_000.0)),
+            (Vec2::new(-90.0, 30.0), Vec2::new(2_560.0, 1_440.0)),
+        ];
+        for (view_centre, view_half) in views {
+            let (centre, size) = ground_layout(view_centre, view_half);
+            let reach = (view_centre - centre).abs() + view_half;
+            assert!(
+                (size / 2.0).cmpge(reach + GROUND_TILE_PX / 2.0).all(),
+                "{size:?} round {centre:?} leaves the view {view_centre:?} ± {view_half:?} bare"
+            );
+            // An even number of whole tiles round a tile corner puts the corners on the
+            // lattice through the world origin.
+            let tiles = size / GROUND_TILE_PX;
+            assert_eq!(tiles % 2.0, Vec2::ZERO, "{tiles:?} tiles");
+            let corner = centre / GROUND_TILE_PX;
+            assert_eq!(corner, corner.round(), "centred on {centre:?}");
+        }
+    }
+
+    #[test]
+    fn the_ground_follows_the_camera() {
+        let mut world = World::new();
+        let view = Vec2::new(2_000.0, -700.0);
+        let mut projection = OrthographicProjection::default_2d();
+        projection.area = Rect::from_center_half_size(Vec2::ZERO, Vec2::new(960.0, 540.0));
+        world.spawn((
+            Camera2d,
+            Transform::from_translation(view.extend(5.0)),
+            Projection::Orthographic(projection),
+        ));
+        let ground = world
+            .spawn((
+                Ground,
+                Sprite::default(),
+                Transform::from_xyz(0.0, 0.0, GROUND_Z),
+            ))
+            .id();
+
+        world
+            .run_system_once(keep_ground_under_view)
+            .expect("keep_ground_under_view's params are always valid");
+
+        let (centre, size) = ground_layout(view, Vec2::new(960.0, 540.0));
+        let transform = world
+            .get::<Transform>(ground)
+            .expect("the ground has a Transform");
+        assert_eq!(transform.translation, centre.extend(GROUND_Z));
+        let sprite = world
+            .get::<Sprite>(ground)
+            .expect("the ground has a Sprite");
+        assert_eq!(sprite.custom_size, Some(size));
+    }
+
+    #[test]
+    fn the_ground_stays_put_while_the_view_stays_within_a_tile() {
+        let view_half = Vec2::new(960.0, 540.0);
+        let here = ground_layout(Vec2::new(100.0, 50.0), view_half);
+        assert_eq!(ground_layout(Vec2::new(-200.0, -100.0), view_half), here);
+        assert_ne!(ground_layout(Vec2::new(600.0, 50.0), view_half), here);
     }
 
     #[test]

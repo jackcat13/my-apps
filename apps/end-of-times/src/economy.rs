@@ -437,7 +437,7 @@ fn fresh_seed() -> u64 {
     reason = "Res<T> is a Bevy SystemParam; systems take it by value, not by reference"
 )]
 fn lay_out_map(mut commands: Commands, terrain: Res<Terrain>, mut grid: ResMut<NavGrid>) {
-    *grid = NavGrid::default();
+    grid.clear();
     grid.block(building_footprint());
     let deposits = match *terrain {
         Terrain::Random => {

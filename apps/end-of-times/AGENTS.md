@@ -39,8 +39,9 @@ Isometric pixel-art base-building survival game with run-based incremental meta-
     (`Added<MainBuilding>`, `Added<Enemy>`, `Added<Villager>`, `Added<ResourceNode>`,
     `Added<Farm>`, and the menu's `Added<Lurker>` and `Added<TorchIcon>`),
     and picks, faces and advances their clips, on sprites and UI images alike. It also draws the
-    tiled ground, once at startup: the menu and every run stand on it. It runs in every state, so
-    a new marker only needs spawning to be drawn.
+    tiled ground, spawned once at startup and laid out under the camera's view each frame: the
+    menu and every run stand on it. It runs in every state, so a new marker only needs spawning
+    to be drawn.
   - `menu.rs`: the main menu is a live scene, not a picture. It spawns the run's own Main building
     (`run::main_building`) and idling grunts, frames them at a whole-number zoom, and lays the
     column out on a 2 px grid, using `UiScale` to match the scene's pixels.
@@ -49,7 +50,10 @@ Isometric pixel-art base-building survival game with run-based incremental meta-
     round the Main building with wood and stone guaranteed near it. 384×384 one-metre cells.
   - `nav.rs`: the grid everything solid blocks (`Footprint`s on cells laid along the models' X/Y
     axes), A* for villagers (`find_path`), and the flow field grunts follow to the building.
-    Grunts ignore villagers.
+    Grunts ignore villagers. The grid logs the cells that come free, so the flow field catches
+    up on a felled tree in microseconds instead of re-running Dijkstra over all 147k cells (about
+    140 ms in a debug build, which showed as a hitch at every felled tree). Blocking a cell, or a
+    new grid, still rebuilds it.
   - `economy.rs`: the stock, villagers and what they do (gather, carry 10 back to the Main
     building, build and farm), farms, and training villagers at the Main building. Plays out
     `Order`, `TrainVillager` and `PlaceFarm` messages, so its tests need no mouse.
@@ -168,8 +172,15 @@ confirmation is actually needed, ask the user to run it and report back.
   on the ground is an ellipse on screen (32 px per metre across, 16 deep). Screen-space hit tests
   must use the drawn shape (for example `hud::is_over_building`), not a ground radius.
 - `SpriteImageMode::Tiled` is not shader tiling: Bevy cuts the sprite into one quad per tile on
-  the CPU. The ground is about 200 tiles. Keep the tile large rather than drawing a huge sprite
-  out of a small tile.
+  the CPU and draws every quad, on screen or not. That is why the ground covers only the view
+  (a few dozen tiles) instead of the map (about 500). Keep the tile large rather than drawing a
+  huge sprite out of a small tile.
+- Bevy already frustum-culls sprites, so trees and ore heaps off screen are not drawn. Every
+  sprite still costs a visibility test per frame (about 21k deposits on a map), which is cheap
+  next to drawing them. Look for per-frame work elsewhere before adding culling of its own.
+- Dev builds optimise every dependency (`[profile.dev.package."*"]` in `Cargo.toml`): Bevy at
+  opt-level 0 runs far below frame rate, which makes debug builds useless for judging
+  performance. The game's own code stays at 0, so time it with `--release` when it matters.
 - Sprites are drawn with nearest sampling (`ImagePlugin::default_nearest()` in `lib.rs`). Baked
   PNGs already hold exact palette colours, so any filtering or mipmapping would blur them.
 - UI colours come from the art's palette (`tools/art-rig/palette.hex`) as exact `srgb_u8`

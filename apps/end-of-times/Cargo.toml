@@ -21,6 +21,12 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 lto = "thin"
 codegen-units = 1
 
+# Bevy unoptimised runs far below frame rate, so dev builds (`cargo run`, tests) optimise every
+# dependency. The game's own code stays at opt-level 0: it builds fast and keeps coverage and the
+# debugger line-accurate. Dependencies only recompile when they change.
+[profile.dev.package."*"]
+opt-level = 3
+
 # BEGIN shared lints: generated from /lints.toml by `just sync-lints`. Do not edit.
 [lints.rust]
 unsafe_code = "deny"
