@@ -16,3 +16,6 @@ mutants.out*/
 /mutants/
 fuzz/artifacts/
 fuzz/corpus/
+
+# Per-conversation git worktrees (AGENTS.md rule 11)
+.claude/worktrees/

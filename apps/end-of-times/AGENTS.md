@@ -58,7 +58,9 @@ Isometric pixel-art base-building survival game with run-based incremental meta-
     building, build and farm), farms, and training villagers at the Main building. Plays out
     `Order`, `TrainVillager` and `PlaceFarm` messages, so its tests need no mouse.
   - `control.rs`: the mouse (AoE2-style select, box-select, right-click orders, farm placement),
-    the stock bar and the command panel. It turns clicks into `economy.rs` messages.
+    the stock bar and the command panel. It turns clicks into `economy.rs` messages. It also
+    draws the selection's overlays, among them a faint dotted line from each selected busy
+    villager to what it works on (or where it walks), with a cross lying flat on the target.
   - `palette.rs`: the UI's exact palette colours, shared by the menu and the run's panels.
   - `hud.rs` (run clock, nearest-enemy marker, FPS counter, Main building health tooltip),
     `camera.rs` (panning, clamped to the spawn ring, and the reset to 1:1 over the building
