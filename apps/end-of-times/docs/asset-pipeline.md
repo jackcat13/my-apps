@@ -238,14 +238,16 @@ Lighting is baked: the warm pools are part of the ground layer, not dynamic ligh
 
 ### 4.3 Villager (`eot/assets/villager.py`)
 
-A hooded worker about 1.7 m tall in a purple mantle over an earth-toned tunic, built on a plain
-humanoid rig (hips, two spine bones, neck, head, legs, arms). A pick is rigid to the right hand,
+A hooded worker about 1.7 m tall in a purple mantle over a light earth tunic (`earth3`–`earth5`)
+and dark purple legs, built on a plain humanoid rig (hips, two spine bones, neck, head, legs, arms). A pick is rigid to the right hand,
 and a sack on the chest is shown only in `carry` (the pick is hidden there), both switched by the
 clip's `effects`.
 
 - `walk` and `carry` share one 0.8 s stride cycle at 1.5 m/s, 8 frames at 10 fps.
 - `work` is a one-handed overhead pick strike, 6 frames at 9 fps, played for every kind of
   gathering and building.
+- Its colours are chosen against the ground (§4.5): the tunic and face are lighter than any
+  ground plate and the legs are cool, so no large part of the body shares a ground colour.
 
 ### 4.4 Props: trees, ores, farm (`eot/props.py`)
 
@@ -264,6 +266,13 @@ ground's diagonals. So the tile is periodic on a **lattice turned 45°**: every 
 noise on a torus (`Toon.periodic`), and every scattered prop is placed together with its copies on
 the neighbouring lattice cells. A tile corner sits at the world origin, the same grid the building
 ground layer uses. Props stay `BUILDING_CLEARANCE` metres away from the footprint.
+
+**Its values leave room for the units.** The ground is the backdrop every unit is read against,
+so it keeps to a narrow mid-dark band: plates `earth0`–`earth3` (stones `purple0`–`purple4`), and
+no `void` in its cracks, since `void` is the grunts' bodies and every unit's outline. The grunts
+then read as near-black silhouettes on it, and the villagers as the lightest figures on it. Any
+change to these ramps must keep that order (grunt < ground < villager tunic). Re-bake
+`main_building` after `ground`: its ground layer is rendered from the same materials.
 
 The game draws the tile with `SpriteImageMode::Tiled` across `world.rs::ground_layout()`, which
 covers the camera's view in whole tiles round a tile corner, so the tiles stay on that lattice as
@@ -303,6 +312,13 @@ whenever its size changes.
   `Facing` points to. `show_farm_progress` swaps a farm's site for its field once built.
 - A tree's variant comes from its cell (`tree_pick`), so a forest looks the same every time.
 - `fade_fallen` fades a dead grunt over its last 1.5 s.
+- `xray.rs` shows a unit through whatever is drawn in front of it. Each villager and grunt gets a
+  child silhouette: its own sheet, built on the CPU once loaded, with the solid pixels on a
+  checkerboard turned white and everything else (the alpha-150 shadow included) cleared, tinted
+  `ember4` for villagers and `essence3` for grunts. It shows while at least 40% of the unit's
+  solid pixels are covered by solid pixels of the Main building, a tree or an ore heap drawn in
+  front of it. The dither keeps every drawn pixel on the palette. This relies on §3.4's alpha
+  convention: solid pixels at 255, shadow at 150.
 
 ---
 

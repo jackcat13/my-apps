@@ -61,6 +61,10 @@ Isometric pixel-art base-building survival game with run-based incremental meta-
     the stock bar and the command panel. It turns clicks into `economy.rs` messages. It also
     draws the selection's overlays, among them a faint dotted line from each selected busy
     villager to what it works on (or where it walks), with a cross lying flat on the target.
+  - `xray.rs`: shows villagers and grunts through what stands in front of them (trees, ore
+    heaps, the Main building) as dithered, palette-coloured silhouettes. It measures cover on the
+    drawn pixels of the loaded sheets, so like `world.rs` it is added only in `run`, never under
+    `MinimalPlugins` (its tests insert the image assets by hand).
   - `palette.rs`: the UI's exact palette colours, shared by the menu and the run's panels.
   - `hud.rs` (run clock, nearest-enemy marker, FPS counter, Main building health tooltip),
     `camera.rs` (panning, clamped to the spawn ring, and the reset to 1:1 over the building
