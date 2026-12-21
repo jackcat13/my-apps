@@ -69,14 +69,17 @@ def _shade(name: str, stops: list[tuple[float, str]], rim: str) -> bpy.types.Mat
 
 
 def materials() -> list[bpy.types.Material]:
-    # docs/design.md: villagers read warm and earthen against the near-black monsters.
+    # docs/design.md: villagers read warm and earthen against the near-black monsters. Against
+    # the ground (earth0-earth2, ground.py) they need their own values: a tunic and face lighter
+    # than any plate, a cool hood, and dark cool legs, so no part of the body is the ground's
+    # colour.
     return [
-        _shade("villager_cloth", [(0.0, "purple0"), (0.15, "purple1"), (0.45, "purple2"), (0.75, "purple3")], "purple5"),
-        _shade("villager_tunic", [(0.0, "earth0"), (0.15, "earth1"), (0.45, "earth3"), (0.75, "earth4")], "earth5"),
-        _shade("villager_skin", [(0.0, "earth1"), (0.15, "earth3"), (0.45, "earth4"), (0.75, "earth5")], "earth5"),
-        _shade("villager_legs", [(0.0, "void2"), (0.15, "earth0"), (0.45, "earth1"), (0.75, "earth2")], "earth3"),
+        _shade("villager_cloth", [(0.0, "purple1"), (0.15, "purple2"), (0.45, "purple3"), (0.75, "purple4")], "purple6"),
+        _shade("villager_tunic", [(0.0, "earth1"), (0.15, "earth3"), (0.45, "earth4"), (0.75, "earth5")], "earth5"),
+        _shade("villager_skin", [(0.0, "earth2"), (0.15, "earth3"), (0.45, "earth4"), (0.75, "earth5")], "earth5"),
+        _shade("villager_legs", [(0.0, "void2"), (0.15, "purple0"), (0.45, "purple1"), (0.75, "purple2")], "purple4"),
         _shade("villager_boot", [(0.0, "void"), (0.15, "void2"), (0.45, "earth0"), (0.75, "earth1")], "earth2"),
-        _shade("villager_wood", [(0.0, "earth0"), (0.15, "earth1"), (0.45, "earth2"), (0.75, "earth3")], "earth4"),
+        _shade("villager_wood", [(0.0, "earth1"), (0.15, "earth2"), (0.45, "earth3"), (0.75, "earth4")], "earth5"),
         _shade("villager_metal", [(0.0, "purple1"), (0.15, "purple2"), (0.45, "purple4"), (0.75, "purple5")], "purple6"),
         _shade("villager_sack", [(0.0, "earth1"), (0.15, "earth2"), (0.45, "earth4"), (0.75, "earth5")], "earth5"),
     ]

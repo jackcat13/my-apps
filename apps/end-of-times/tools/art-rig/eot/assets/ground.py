@@ -50,7 +50,7 @@ BUILDING_CLEARANCE = 3.0
 building's plinth covers it, and a tuft poking out in front of the plinth would be drawn under
 the building sprite."""
 
-VOTE = render.Vote(coverage=0.0, weights={"void": 1.3, "earth3": 2.0, "earth4": 2.0, "purple4": 2.0, "purple3": 1.4, "purple2": 1.2})
+VOTE = render.Vote(coverage=0.0, weights={"earth0": 1.3, "earth4": 2.0, "earth5": 2.0, "purple5": 2.0, "purple4": 1.4, "purple3": 1.2})
 
 
 def uv_to_xy(u: float, v: float) -> tuple[float, float]:
@@ -64,15 +64,18 @@ def xy_to_uv(x: float, y: float) -> tuple[float, float]:
 # -- materials ----------------------------------------------------------------------------------
 
 # Colour per detail level, darkest first: crack, crack lip in shade, dark plate, plate, lit lip.
-EARTH = ["void", "void2", "earth0", "earth1", "earth2"]
-DUST = ["void", "void2", "purple0", "purple1", "purple2"]
-MOSS = ["void", "void2", "moss0", "moss1", "moss2"]
+# The ground is the backdrop units are read against, so it keeps to a narrow band of mid-dark
+# values: no `void` in its cracks (the monsters' bodies and every unit's outline are `void`) and
+# its plates a step above the near-black grunts, which then stand out as silhouettes.
+EARTH = ["earth0", "earth0", "earth1", "earth2", "earth3"]
+DUST = ["purple0", "purple0", "purple1", "purple2", "purple3"]
+MOSS = ["earth0", "earth0", "moss0", "moss1", "moss2"]
 SHADE = ["void", "void", "void2", "void2", "purple0"]
 FIRE = [
-    ["void", "earth0", "earth1", "earth2", "earth3"],
-    ["void2", "earth0", "earth2", "earth3", "earth4"],
-    ["void2", "ember0", "earth3", "earth4", "earth5"],
-    ["ember0", "ember1", "earth4", "earth5", "ember4"],
+    ["earth0", "earth1", "earth2", "earth3", "earth4"],
+    ["earth0", "ember0", "earth3", "earth4", "earth5"],
+    ["ember0", "ember1", "earth4", "earth5", "earth5"],
+    ["ember0", "ember1", "earth5", "earth5", "ember4"],
 ]
 """Per firelight band, outermost first. Plates stay earth; near the fire the shaded lips of the
 cracks smoulder red, as in the main menu art. (Whole plates in ember read as spilt blood.)"""
@@ -159,12 +162,12 @@ def _lit_by(t: toon.Toon, moon: list[tuple[float, str]], fire: list[str], rim: s
 
 def stone_material() -> bpy.types.Material:
     t = toon.Toon("stone")
-    return _lit_by(t, [(0.0, "void2"), (0.2, "purple1"), (0.5, "purple2"), (0.8, "purple3")], ["earth2", "earth3", "earth4", "earth5"], None)
+    return _lit_by(t, [(0.0, "purple0"), (0.2, "purple2"), (0.5, "purple3"), (0.8, "purple4")], ["earth3", "earth4", "earth5", "earth5"], None)
 
 
 def grass_material() -> bpy.types.Material:
     t = toon.Toon("dead_grass")
-    return _lit_by(t, [(0.0, "earth0"), (0.2, "earth1"), (0.5, "earth2"), (0.8, "earth3")], ["earth3", "earth4", "earth5", "ember4"], "purple4")
+    return _lit_by(t, [(0.0, "earth1"), (0.2, "earth2"), (0.5, "earth3"), (0.8, "earth4")], ["earth4", "earth5", "earth5", "ember4"], "purple5")
 
 
 # -- props --------------------------------------------------------------------------------------

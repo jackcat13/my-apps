@@ -63,7 +63,11 @@ from inside the project folder, and `just` recipes from the repo root.
     (in Claude Code, `EnterWorktree` does both). Never edit in the main checkout, and never work in
     a worktree another conversation created: each conversation owns its own directory and branch,
     so several can run in parallel without conflicts. Follow-ups in the same conversation stay in
-    that conversation's worktree. Run `cargo` and `just` from inside it.
+    that conversation's worktree. Run `cargo` and `just` from inside it, and run `just warm <project>`
+    first: it clones the main checkout's build output, so the first build there takes about a
+    minute instead of rebuilding every dependency (`docs/adr/0007-warm-worktree-builds.md`). To keep
+    that cache useful, the main checkout's `target/` folders are never deleted; `cargo build` there
+    after pulling `main` refreshes them.
 
 ## Registry
 

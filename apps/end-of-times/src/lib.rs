@@ -12,6 +12,7 @@ mod palette;
 mod run;
 mod save;
 mod world;
+mod xray;
 
 use anyhow::{Result, anyhow};
 use bevy::log::LogPlugin;
@@ -22,6 +23,7 @@ use hud::HudPlugin;
 use menu::MenuPlugin;
 use run::{GameSave, RunPlugin};
 use world::WorldPlugin;
+use xray::XrayPlugin;
 
 /// Background behind the isometric scene: deep purple-blue ambient, per the design's
 /// locked art direction (`apps/end-of-times/docs/design.md`).
@@ -65,6 +67,7 @@ pub fn run() -> Result<()> {
     app.add_plugins((
         MenuPlugin,
         WorldPlugin,
+        XrayPlugin,
         HudPlugin,
         CameraPlugin,
         ControlPlugin,

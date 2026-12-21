@@ -255,6 +255,30 @@ fn frontmost<T>(
         .map(|(thing, _, _)| thing)
 }
 
+/// What a left click at `cursor` (a world point) lands on: the frontmost villager under it, or
+/// else the Main building. Villagers come first even when the building is drawn in front of
+/// them, since `xray.rs` then draws their silhouette over the wall, and that is what was clicked.
+fn clicked<T>(
+    cursor: Vec2,
+    villagers: impl IntoIterator<Item = (T, Vec2)>,
+    building: impl IntoIterator<Item = T>,
+) -> Option<T> {
+    frontmost(
+        cursor,
+        villagers
+            .into_iter()
+            .map(|(villager, ground)| (villager, ground, VILLAGER_SILHOUETTE)),
+    )
+    .or_else(|| {
+        frontmost(
+            cursor,
+            building
+                .into_iter()
+                .map(|building| (building, Vec2::ZERO, BUILDING_SILHOUETTE)),
+        )
+    })
+}
+
 /// Whether `ground` stands inside the box dragged between world points `a` and `b`.
 fn in_box(a: Vec2, b: Vec2, ground: Vec2) -> bool {
     let screen = to_screen(ground);
@@ -390,18 +414,14 @@ fn left_click(
         return;
     }
 
-    let clicked = frontmost(
+    let target = clicked(
         cursor,
         villagers
             .iter()
-            .map(|(entity, ground, _)| (Some(entity), ground.0, VILLAGER_SILHOUETTE))
-            .chain(
-                building
-                    .iter()
-                    .map(|_| (None, Vec2::ZERO, BUILDING_SILHOUETTE)),
-            ),
+            .map(|(entity, ground, _)| (Some(entity), ground.0)),
+        building.iter().map(|_| None),
     );
-    match clicked {
+    match target {
         // A villager: on its own, or added to (or taken out of) the villagers already selected.
         Some(Some(clicked)) => {
             for (entity, _, selected) in &villagers {
@@ -883,10 +903,11 @@ mod tests {
     use super::{
         Command, FARM_SILHOUETTE, ORE_SILHOUETTE, PANEL_INSET, PANEL_PADDING, RING_HALF_SIZE,
         STOCK_NAME_WIDTH, STOCK_ROW_GAP, STOCK_TOP, Selection, TASK_CROSS_ARM_M, TASK_DOT_PX,
-        TASK_GAP_PX, TREE_SILHOUETTE, VILLAGER_SILHOUETTE, cross_arms, dots, farm_site, frontmost,
-        in_box, ring_edge, task_target, training_line,
+        TASK_GAP_PX, TREE_SILHOUETTE, VILLAGER_SILHOUETTE, clicked, cross_arms, dots, farm_site,
+        frontmost, in_box, ring_edge, task_target, training_line,
     };
     use crate::economy::{FARM_CELLS, Leg, ResourceKind, Route, Stock, Task, Training};
+    use crate::hud::BUILDING_SILHOUETTE;
     use crate::iso::{square_distance, to_screen};
     use crate::menu::UI_PX;
     use crate::nav::cell_centre;
@@ -1003,6 +1024,36 @@ mod tests {
         let crown = to_screen(tree) + Vec2::new(0.0, 3.5 * crate::iso::PX_PER_M_UP);
         assert_eq!(frontmost(crown, candidates), Some("tree"));
         assert_eq!(frontmost(to_screen(Vec2::new(5.0, 5.0)), candidates), None);
+    }
+
+    #[test]
+    fn a_villager_behind_the_building_is_picked_through_its_wall() {
+        // Standing just behind the building: its body is drawn over by the wall.
+        let behind = Vec2::new(0.0, -3.0);
+        let body = to_screen(behind) + Vec2::new(0.0, 0.9 * crate::iso::PX_PER_M_UP);
+        assert!(
+            BUILDING_SILHOUETTE.covers(body),
+            "the click lands on the wall too"
+        );
+
+        assert_eq!(
+            clicked(body, [("villager", behind)], ["building"]),
+            Some("villager")
+        );
+        // Anywhere else on the wall, the building is picked.
+        let wall = Vec2::new(40.0, 60.0);
+        assert_eq!(
+            clicked(wall, [("villager", behind)], ["building"]),
+            Some("building")
+        );
+        assert_eq!(
+            clicked(
+                to_screen(Vec2::new(9.0, 9.0)),
+                [("villager", behind)],
+                ["building"]
+            ),
+            None
+        );
     }
 
     #[test]

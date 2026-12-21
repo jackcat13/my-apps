@@ -18,6 +18,11 @@ check-all:
     for p in $(FORMAT=lines ALL=1 scripts/changed-projects.sh); do scripts/check.sh "$p"; done
     scripts/check-repo.sh
 
+# In a worktree: clone the main checkout's build output, so builds reuse its dependencies.
+# No argument: every project. Run it right after creating the worktree (AGENTS.md rule 11).
+warm *projects:
+    scripts/warm-target.sh {{projects}}
+
 # fmt + clippy on projects with uncommitted changes. Add --staged for staged changes only.
 check-fast *flags:
     scripts/check-fast.sh {{flags}}
