@@ -19,7 +19,7 @@ use bevy::prelude::*;
 use crate::iso::{GroundPosition, square_distance};
 use crate::map::{self, Deposit, SplitMix64};
 use crate::nav::{self, Footprint, Goal, NavGrid, building_footprint, cell_centre, cell_of};
-use crate::run::{AppState, BUILDING_FOOTPRINT_HALF_M, Simulation};
+use crate::run::{AppState, BUILDING_FOOTPRINT_HALF_M, Health, Simulation};
 
 /// Everything a run can stock up on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -69,7 +69,7 @@ impl ResourceKind {
     }
 
     /// How much one tree or ore node holds. Farms never run out.
-    const fn per_node(self) -> u32 {
+    pub(crate) const fn per_node(self) -> u32 {
         match self {
             Self::Food => 0,
             Self::Wood => 60,
@@ -103,6 +103,10 @@ pub(crate) const TRAIN_TIME: Duration = Duration::from_secs(20);
 pub(crate) const MAX_TRAINING_QUEUE: u32 = 5;
 /// How long one villager takes to build a farm, in seconds.
 const FARM_BUILD_SECS: f32 = 15.0;
+/// A villager's health. Nothing hurts villagers yet; the selection panel shows it all the same.
+pub(crate) const VILLAGER_HEALTH: Health = Health::full(25.0);
+/// A built farm's health, which a construction site gains as it is built: [`Farm::health`].
+const FARM_MAX_HEALTH: f32 = 100.0;
 /// A farm is this many cells each way.
 pub(crate) const FARM_CELLS: i32 = 3;
 /// No farm cell's centre may lie closer to the building's centre than this
@@ -184,6 +188,21 @@ pub(crate) struct ResourceNode {
     pub(crate) remaining: u32,
 }
 
+impl ResourceNode {
+    /// What it still holds, out of what it started with, read as its health: a half-felled tree
+    /// is a damaged one.
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a node holds at most a few hundred units, exact in an f32"
+    )]
+    pub(crate) fn health(self) -> Health {
+        Health {
+            current: self.remaining as f32,
+            max: self.kind.per_node() as f32,
+        }
+    }
+}
+
 /// A farm: a construction site until villagers have built it, then a field giving food for ever.
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq)]
 pub(crate) struct Farm {
@@ -194,6 +213,15 @@ pub(crate) struct Farm {
 impl Farm {
     pub(crate) fn is_built(self) -> bool {
         self.progress >= 1.0
+    }
+
+    /// Its health, gained as it is built, the way a construction site's is in real-time strategy
+    /// games: one point when laid out, all of it once built. Nothing hurts farms yet.
+    pub(crate) fn health(self) -> Health {
+        Health {
+            current: (FARM_MAX_HEALTH * self.progress).max(1.0),
+            max: FARM_MAX_HEALTH,
+        }
     }
 }
 
@@ -235,7 +263,7 @@ pub(crate) enum Task {
 
 /// A worker: walks, gathers, carries and builds, as it is told.
 #[derive(Component, Debug, Clone, PartialEq)]
-#[require(Route, Facing)]
+#[require(Route, Facing, Health = VILLAGER_HEALTH)]
 pub(crate) struct Villager {
     pub(crate) task: Task,
     pub(crate) carrying: Option<Load>,

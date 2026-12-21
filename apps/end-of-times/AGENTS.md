@@ -58,15 +58,27 @@ Isometric pixel-art base-building survival game with run-based incremental meta-
     building, build and farm), farms, and training villagers at the Main building. Plays out
     `Order`, `TrainVillager` and `PlaceFarm` messages, so its tests need no mouse.
   - `control.rs`: the mouse (AoE2-style select, box-select, right-click orders, farm placement),
-    the stock bar and the command panel. It turns clicks into `economy.rs` messages. It also
+    the stock bar and the command panel. It turns clicks into `economy.rs` messages. A grunt, a
+    tree, an ore node or a farm can be clicked to look at it (selected on its own, no commands);
+    a click tries units first, then what stands (building, trees, ores), then flat farms. The
+    panel gives the exact health of the single thing selected: `HP current/max`, or for a tree or
+    ore node what it still holds (`WOOD 41/60`). It also
     draws the selection's overlays, among them a faint dotted line from each selected busy
     villager to what it works on (or where it walks), with a cross lying flat on the target.
   - `xray.rs`: shows villagers and grunts through what stands in front of them (trees, ore
     heaps, the Main building) as dithered, palette-coloured silhouettes. It measures cover on the
     drawn pixels of the loaded sheets, so like `world.rs` it is added only in `run`, never under
     `MinimalPlugins` (its tests insert the image assets by hand).
+  - `health_bar.rs`: AoE2-style bars over every entity that is worn down (hidden when untouched
+    or fallen): the Main building, grunts and villagers by their `Health`, trees and ore nodes by
+    what they still hold (`ResourceNode::health`), farms by how far they are built
+    (`Farm::health`, AoE2 construction-site style). Whole-pixel flat-colour sprites parented to
+    their owner at a fixed z above the xray silhouettes, spawned only the first time an owner is
+    worn down (a map holds ~21k deposits). The fill takes the side's xray tint (torch orange for
+    the village, essence purple for monsters, pale ember yellow for resources), since the palette has no
+    bright green. Needs no art, so its tests run under `MinimalPlugins`.
   - `palette.rs`: the UI's exact palette colours, shared by the menu and the run's panels.
-  - `hud.rs` (run clock, nearest-enemy marker, FPS counter, Main building health tooltip),
+  - `hud.rs` (run clock, nearest-enemy marker, FPS counter),
     `camera.rs` (panning, clamped to the spawn ring, and the reset to 1:1 over the building
     when a run starts), and `save.rs`.
 
@@ -176,7 +188,7 @@ confirmation is actually needed, ask the user to run it and report back.
   variants as separate sheets instead.
 - Gameplay measures on the ground in metres (`GroundPosition`), never in screen pixels. A circle
   on the ground is an ellipse on screen (32 px per metre across, 16 deep). Screen-space hit tests
-  must use the drawn shape (for example `hud::is_over_building`), not a ground radius.
+  must use the drawn shape (a `Silhouette`, as `control.rs` picks with), not a ground radius.
 - `SpriteImageMode::Tiled` is not shader tiling: Bevy cuts the sprite into one quad per tile on
   the CPU and draws every quad, on screen or not. That is why the ground covers only the view
   (a few dozen tiles) instead of the map (about 500). Keep the tile large rather than drawing a

@@ -92,11 +92,35 @@ const SPAWN_RAMP_PER_SECOND: Duration = Duration::from_millis(30);
 /// `menu.rs` uses for its ambient star/ember placement.
 const SCATTER_STEP: f32 = 0.618_034;
 
-/// Health shared by the main building and enemies. `pub(crate)` so `hud::update_building_hp_tooltip`
-/// can read the building's current HP to show alongside `BUILDING_MAX_HEALTH`.
-#[derive(Component, Debug)]
+/// Health of the main building, enemies and villagers: what is left of it, out of `max`. Trees,
+/// ore nodes and farms read theirs off what they hold or how far they are built
+/// (`ResourceNode::health`, `Farm::health`). `pub(crate)` so `health_bar.rs` can draw it over the
+/// damaged and `control.rs` can show it exactly for what is selected.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Health {
     pub(crate) current: f32,
+    pub(crate) max: f32,
+}
+
+impl Health {
+    /// Untouched: `max` of `max`.
+    pub(crate) const fn full(max: f32) -> Self {
+        Self { current: max, max }
+    }
+
+    /// The share left, from 0 (none) to 1 (untouched).
+    pub(crate) fn fraction(self) -> f32 {
+        if self.max > 0.0 {
+            (self.current / self.max).clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    }
+
+    /// Whether it has taken damage and is still standing.
+    pub(crate) fn is_damaged(self) -> bool {
+        self.current > 0.0 && self.current < self.max
+    }
 }
 
 /// Marks the player's single core structure, standing at the ground origin; the run ends the
@@ -120,6 +144,11 @@ pub(crate) struct Striking(Timer);
 pub(crate) struct Fallen(Timer);
 
 impl Fallen {
+    /// Just fallen: cleared away after [`FALLEN_LIFETIME`].
+    pub(crate) fn new() -> Self {
+        Self(Timer::new(FALLEN_LIFETIME, TimerMode::Once))
+    }
+
     /// How long until this one is cleared away.
     pub(crate) fn remaining(&self) -> Duration {
         self.0.remaining()
@@ -216,9 +245,7 @@ pub(crate) fn main_building() -> impl Bundle {
 fn spawn_building(mut commands: Commands) {
     commands.spawn((
         main_building(),
-        Health {
-            current: BUILDING_MAX_HEALTH,
-        },
+        Health::full(BUILDING_MAX_HEALTH),
         DespawnOnExit(AppState::InRun),
     ));
 }
@@ -254,9 +281,7 @@ fn spawn_enemies(
 
     commands.spawn((
         Enemy,
-        Health {
-            current: ENEMY_MAX_HEALTH,
-        },
+        Health::full(ENEMY_MAX_HEALTH),
         GroundPosition(Vec2::from_angle(angle) * ENEMY_SPAWN_RADIUS),
         DespawnOnExit(AppState::InRun),
     ));
@@ -365,7 +390,7 @@ fn land_strikes(
         commands
             .entity(entity)
             .remove::<(Enemy, Striking)>()
-            .insert(Fallen(Timer::new(FALLEN_LIFETIME, TimerMode::Once)));
+            .insert(Fallen::new());
     }
 }
 
@@ -419,7 +444,7 @@ mod tests {
     use bevy::time::TimeUpdateStrategy;
 
     use super::{
-        AppState, BUILDING_MAX_HEALTH, ENEMY_SPAWN_RADIUS, ENEMY_STRIKE_DAMAGE,
+        AppState, BUILDING_MAX_HEALTH, ENEMY_MAX_HEALTH, ENEMY_SPAWN_RADIUS, ENEMY_STRIKE_DAMAGE,
         ENEMY_STRIKE_RANGE_M, ENEMY_STRIKE_TIME, ENEMY_WALK_SPEED_M, Enemy, FALLEN_LIFETIME,
         Fallen, GameSave, Health, MainBuilding, RunEssence, RunPlugin, Striking,
     };
@@ -460,7 +485,11 @@ mod tests {
 
     fn spawn_enemy_at(app: &mut App, ground: Vec2) -> Entity {
         app.world_mut()
-            .spawn((Enemy, Health { current: 20.0 }, GroundPosition(ground)))
+            .spawn((
+                Enemy,
+                Health::full(ENEMY_MAX_HEALTH),
+                GroundPosition(ground),
+            ))
             .id()
     }
 
@@ -469,6 +498,27 @@ mod tests {
             .get::<GroundPosition>(entity)
             .expect("the enemy has a ground position")
             .0
+    }
+
+    #[test]
+    fn health_is_damaged_only_between_untouched_and_gone() {
+        let full = Health::full(200.0);
+        assert!(!full.is_damaged());
+        assert!((full.fraction() - 1.0).abs() < f32::EPSILON);
+
+        let hit = Health {
+            current: 150.0,
+            ..full
+        };
+        assert!(hit.is_damaged());
+        assert!((hit.fraction() - 0.75).abs() < f32::EPSILON);
+
+        let gone = Health {
+            current: -10.0,
+            ..full
+        };
+        assert!(!gone.is_damaged());
+        assert!(gone.fraction().abs() < f32::EPSILON);
     }
 
     #[test]
@@ -641,10 +691,7 @@ mod tests {
     #[test]
     fn fallen_grunts_are_cleared_away_after_their_lifetime() {
         let mut app = running_app();
-        let fallen = app
-            .world_mut()
-            .spawn(Fallen(Timer::new(FALLEN_LIFETIME, TimerMode::Once)))
-            .id();
+        let fallen = app.world_mut().spawn(Fallen::new()).id();
 
         let lifetime_updates = FALLEN_LIFETIME.as_millis() / STEP.as_millis();
         for _ in 1..lifetime_updates {

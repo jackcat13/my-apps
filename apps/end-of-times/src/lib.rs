@@ -3,6 +3,7 @@
 mod camera;
 mod control;
 mod economy;
+mod health_bar;
 mod hud;
 mod iso;
 mod map;
@@ -19,6 +20,7 @@ use bevy::log::LogPlugin;
 use bevy::prelude::*;
 use camera::CameraPlugin;
 use control::ControlPlugin;
+use health_bar::HealthBarPlugin;
 use hud::HudPlugin;
 use menu::MenuPlugin;
 use run::{GameSave, RunPlugin};
@@ -69,6 +71,7 @@ pub fn run() -> Result<()> {
         WorldPlugin,
         XrayPlugin,
         HudPlugin,
+        HealthBarPlugin,
         CameraPlugin,
         ControlPlugin,
     ));
