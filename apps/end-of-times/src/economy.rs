@@ -7,6 +7,10 @@
 //! moves on to the nearest one of the same kind. Farms are built by villagers for wood and give
 //! food for ever, one farmer at a time. The Main building trains more villagers for food.
 //!
+//! Villagers also fight: one sent at a grunt chases it and, once in reach, hits it for
+//! [`VILLAGER_HIT_DAMAGE`] a swing. When its grunt falls (`run.rs`), it takes on the nearest other
+//! grunt close by, or else stands idle.
+//!
 //! Orders come in as messages ([`Order`], [`TrainVillager`], [`PlaceFarm`]), so the mouse
 //! controls (`control.rs`) and the tests drive villagers the same way.
 
@@ -14,12 +18,13 @@ use core::time::Duration;
 use std::collections::{HashMap, VecDeque};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
 use crate::iso::{GroundPosition, square_distance};
 use crate::map::{self, Deposit, SplitMix64};
 use crate::nav::{self, Footprint, Goal, NavGrid, building_footprint, cell_centre, cell_of};
-use crate::run::{AppState, BUILDING_FOOTPRINT_HALF_M, Health, Simulation};
+use crate::run::{AppState, BUILDING_FOOTPRINT_HALF_M, Enemy, Health, Simulation};
 
 /// Everything a run can stock up on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -122,6 +127,23 @@ const STARTING_VILLAGERS: usize = 3;
 const MUSTER_POINT: Vec2 = Vec2::new(0.0, 4.5);
 /// How far from a spent tree or node a villager looks for another of the same kind, in metres.
 const RETARGET_REACH_M: f32 = 12.0;
+/// What one villager's blow takes off a grunt's health.
+pub(crate) const VILLAGER_HIT_DAMAGE: f32 = 1.0;
+/// Seconds between a fighting villager's blows: one swing of its work clip (6 frames at 9 fps,
+/// checked by a `world.rs` test), which it plays as it fights.
+pub(crate) const VILLAGER_SWING_SECS: f32 = 6.0 / 9.0;
+/// How close a villager must stand to a grunt to hit it, in metres between their feet. Long
+/// enough to reach a grunt striking the Main building from the nearest free cell: the grunt
+/// stands over the cells the walls block (`run.rs`), up to about 1.1 m from that cell's centre.
+const VILLAGER_REACH_M: f32 = 1.5;
+/// Grunts never stop for villagers, so a fighter in reach keeps pace with its grunt while it
+/// swings, walking straight at it once it is further off than this, in metres.
+const VILLAGER_HOLD_M: f32 = 0.75;
+/// How far a chased grunt may get from the end of its chaser's route, in metres, before the
+/// chaser finds a new way to it. Finding one each frame would run A* every frame per fighter.
+const CHASE_SLACK_M: f32 = 1.0;
+/// How far from a fallen grunt its villager looks for another to fight, in metres.
+const FIGHT_REACH_M: f32 = 8.0;
 
 /// What a run has gathered and not yet spent.
 #[derive(Resource, Debug, Clone, PartialEq, Eq)]
@@ -259,6 +281,10 @@ pub(crate) enum Task {
     Build {
         site: Entity,
     },
+    /// Chasing a grunt and hitting it until it falls.
+    Attack {
+        enemy: Entity,
+    },
 }
 
 /// A worker: walks, gathers, carries and builds, as it is told.
@@ -267,9 +293,9 @@ pub(crate) enum Task {
 pub(crate) struct Villager {
     pub(crate) task: Task,
     pub(crate) carrying: Option<Load>,
-    /// Gathered or built this frame, for the art to swing its tool.
+    /// Gathered, built or fought this frame, for the art to swing its tool.
     pub(crate) working: bool,
-    /// Gathering done but not yet a whole unit.
+    /// Gathering done but not yet a whole unit, or, fighting, seconds into the swing.
     progress: f32,
 }
 
@@ -294,15 +320,16 @@ pub(crate) enum Activity {
 }
 
 impl Villager {
+    /// A fighter keeping pace with its grunt swings as it goes, so working comes before walking.
     pub(crate) fn activity(&self, route: &Route) -> Activity {
-        if !route.0.is_empty() {
+        if self.working {
+            Activity::Work
+        } else if !route.0.is_empty() {
             if self.carrying.is_some_and(|load| load.amount > 0) {
                 Activity::Carry
             } else {
                 Activity::Walk
             }
-        } else if self.working {
-            Activity::Work
         } else {
             Activity::Idle
         }
@@ -343,7 +370,7 @@ impl Default for Facing {
 pub(crate) enum Target {
     /// Walk there (spread out round it) and wait.
     Ground(Vec2),
-    /// Gather from a tree, ore node or farm, or build a farm that isn't finished.
+    /// Gather from a tree, ore node or farm, build a farm that isn't finished, or fight a grunt.
     Thing(Entity),
 }
 
@@ -590,6 +617,7 @@ fn give_orders(
     mut villagers: Query<(&mut Villager, &mut Route, &GroundPosition)>,
     nodes: Query<(&ResourceNode, &Footprint)>,
     farms: Query<(&Farm, &Footprint)>,
+    enemies: Query<(), With<Enemy>>,
 ) {
     for order in orders.read() {
         match order.target {
@@ -601,6 +629,15 @@ fn give_orders(
                         if !walk_to(&grid, position.0, Goal::Cell(cell), &mut route) {
                             villager.take_up(Task::Idle);
                         }
+                    }
+                }
+            }
+            Target::Thing(enemy) if enemies.contains(enemy) => {
+                // `work_villagers` finds each one its way to the grunt, which keeps moving.
+                for &entity in &order.villagers {
+                    if let Ok((mut villager, mut route, _)) = villagers.get_mut(entity) {
+                        villager.take_up(Task::Attack { enemy });
+                        route.0.clear();
                     }
                 }
             }
@@ -695,15 +732,24 @@ fn nearest_node(
 /// Everything a villager's work touches besides the villager itself.
 type NodeData = (Entity, &'static mut ResourceNode, &'static Footprint);
 type FarmData = (&'static mut Farm, &'static Footprint);
+type EnemyData = (Entity, &'static GroundPosition, &'static mut Health);
 
-struct Workplace<'a, 'nw, 'ns, 'fw, 'fs> {
+/// What villagers work on: trees and ore nodes, farms, and grunts on their feet. A grunt whose
+/// health is down to zero has fallen this frame, though `run.rs` has yet to lay it down.
+#[derive(SystemParam)]
+struct Workables<'w, 's> {
+    nodes: Query<'w, 's, NodeData>,
+    farms: Query<'w, 's, FarmData>,
+    enemies: Query<'w, 's, EnemyData, With<Enemy>>,
+}
+
+struct Workplace<'a, 'w, 's> {
     delta: f32,
     grid: &'a mut NavGrid,
     stock: &'a mut Stock,
     /// Trees and nodes spent this frame, despawned once every villager has worked.
     spent: Vec<Entity>,
-    nodes: &'a mut Query<'nw, 'ns, NodeData>,
-    farms: &'a mut Query<'fw, 'fs, FarmData>,
+    things: &'a mut Workables<'w, 's>,
     /// Who is farming each farm: one farmer per farm.
     farmers: HashMap<Entity, Entity>,
 }
@@ -717,15 +763,15 @@ struct Worker<'a> {
     at: Vec2,
 }
 
-impl Workplace<'_, '_, '_, '_, '_> {
+impl Workplace<'_, '_, '_> {
     fn source(&self, target: Entity) -> Option<Source> {
-        if let Ok((_, node, &footprint)) = self.nodes.get(target) {
+        if let Ok((_, node, &footprint)) = self.things.nodes.get(target) {
             return (node.remaining > 0).then_some(Source {
                 footprint,
                 is_farm: false,
             });
         }
-        let (farm, &footprint) = self.farms.get(target).ok()?;
+        let (farm, &footprint) = self.things.farms.get(target).ok()?;
         farm.is_built().then_some(Source {
             footprint,
             is_farm: true,
@@ -742,11 +788,75 @@ impl Workplace<'_, '_, '_, '_, '_> {
     }
 
     fn face(worker: &mut Worker, footprint: Footprint) {
-        worker.facing.0 = (footprint.centre() - worker.at).normalize_or(worker.facing.0);
+        Self::face_point(worker, footprint.centre());
+    }
+
+    fn face_point(worker: &mut Worker, point: Vec2) {
+        worker.facing.0 = (point - worker.at).normalize_or(worker.facing.0);
+    }
+
+    /// Where `enemy` stands, if it is still on its feet.
+    fn standing_enemy(&self, enemy: Entity) -> Option<Vec2> {
+        let (_, at, health) = self.things.enemies.get(enemy).ok()?;
+        (health.current > 0.0).then_some(at.0)
+    }
+
+    /// The grunt on its feet nearest `from`, within [`FIGHT_REACH_M`].
+    fn nearest_enemy(&self, from: Vec2) -> Option<(Entity, Vec2)> {
+        self.things
+            .enemies
+            .iter()
+            .filter(|(_, _, health)| health.current > 0.0)
+            .map(|(entity, at, _)| (entity, at.0, at.0.distance(from)))
+            .filter(|&(_, _, distance)| distance <= FIGHT_REACH_M)
+            .min_by(|a, b| a.2.total_cmp(&b.2))
+            .map(|(entity, at, _)| (entity, at))
+    }
+
+    /// Chases `enemy` and, once in reach, hits it once a swing, keeping pace with it as it walks
+    /// on. A fallen one hands over to the nearest other grunt close by.
+    fn fight(&mut self, worker: &mut Worker, enemy: Entity) {
+        let found = self
+            .standing_enemy(enemy)
+            .map(|at| (enemy, at))
+            .or_else(|| self.nearest_enemy(worker.at));
+        let Some((enemy, at)) = found else {
+            Self::idle(worker);
+            return;
+        };
+        if worker.villager.task != (Task::Attack { enemy }) {
+            worker.villager.take_up(Task::Attack { enemy });
+            worker.route.0.clear();
+        }
+        if worker.at.distance(at) > VILLAGER_REACH_M {
+            // Out of reach: the next swing starts afresh once it is back in reach.
+            worker.villager.progress = 0.0;
+            let heading_for = worker.route.0.back();
+            if heading_for.is_none_or(|end| end.distance(at) > CHASE_SLACK_M)
+                && !self.walk(worker, Goal::Cell(cell_of(at)))
+            {
+                Self::idle(worker);
+            }
+            return;
+        }
+        if worker.at.distance(at) > VILLAGER_HOLD_M && self.grid.clear_line(worker.at, at) {
+            worker.route.0 = VecDeque::from([at]);
+        } else {
+            worker.route.0.clear();
+        }
+        Self::face_point(worker, at);
+        worker.villager.working = true;
+        worker.villager.progress += self.delta;
+        if worker.villager.progress >= VILLAGER_SWING_SECS {
+            worker.villager.progress -= VILLAGER_SWING_SECS;
+            if let Ok((_, _, mut health)) = self.things.enemies.get_mut(enemy) {
+                health.current -= VILLAGER_HIT_DAMAGE;
+            }
+        }
     }
 
     fn build(&mut self, worker: &mut Worker, site: Entity) {
-        let Ok((farm, &footprint)) = self.farms.get(site) else {
+        let Ok((farm, &footprint)) = self.things.farms.get(site) else {
             Self::idle(worker);
             return;
         };
@@ -765,7 +875,7 @@ impl Workplace<'_, '_, '_, '_, '_> {
         }
         Self::face(worker, footprint);
         worker.villager.working = true;
-        if let Ok((mut farm, _)) = self.farms.get_mut(site) {
+        if let Ok((mut farm, _)) = self.things.farms.get_mut(site) {
             farm.progress = (farm.progress + self.delta / FARM_BUILD_SECS).min(1.0);
             if farm.is_built() {
                 worker.villager.take_up(gather_food(site, Leg::Out));
@@ -776,7 +886,7 @@ impl Workplace<'_, '_, '_, '_, '_> {
     fn gather(&mut self, worker: &mut Worker, target: Entity, kind: ResourceKind, leg: Leg) {
         let source = self.source(target).or_else(|| {
             // Spent: move on to the nearest of the same kind, if there is one close by.
-            let (next, footprint) = nearest_node(self.nodes, kind, worker.at)?;
+            let (next, footprint) = nearest_node(&self.things.nodes, kind, worker.at)?;
             let leg = if leg == Leg::Back {
                 Leg::Back
             } else {
@@ -854,7 +964,7 @@ impl Workplace<'_, '_, '_, '_, '_> {
 
     /// Takes one unit off a tree or node; the last one fells or exhausts it.
     fn take_one(&mut self, target: Entity) -> bool {
-        let Ok((_, mut node, &footprint)) = self.nodes.get_mut(target) else {
+        let Ok((_, mut node, &footprint)) = self.things.nodes.get_mut(target) else {
             return false;
         };
         if node.remaining == 0 {
@@ -937,8 +1047,7 @@ fn work_villagers(
         &mut Facing,
         &GroundPosition,
     )>,
-    mut nodes: Query<NodeData>,
-    mut farms: Query<FarmData>,
+    mut things: Workables,
 ) {
     // Whoever was already farming a farm keeps it; anyone else sent there finds it taken.
     let mut farmers = HashMap::new();
@@ -957,8 +1066,7 @@ fn work_villagers(
         grid: &mut grid,
         stock: &mut stock,
         spent: Vec::new(),
-        nodes: &mut nodes,
-        farms: &mut farms,
+        things: &mut things,
         farmers,
     };
     for (entity, mut villager, mut route, mut facing, position) in &mut villagers {
@@ -979,6 +1087,7 @@ fn work_villagers(
             }
             Task::Build { site } => place.build(&mut worker, site),
             Task::Gather { target, kind, leg } => place.gather(&mut worker, target, kind, leg),
+            Task::Attack { enemy } => place.fight(&mut worker, enemy),
         }
     }
     for spent in place.spent {
@@ -996,12 +1105,12 @@ mod tests {
     use super::{
         CARRY_CAPACITY, FARM_COST, Farm, Leg, Order, PlaceFarm, ResourceKind, ResourceNode,
         STARTING_VILLAGERS, Stock, TRAIN_TIME, Target, Task, Terrain, TrainVillager, Training,
-        VILLAGER_COST, Villager, deposit,
+        VILLAGER_COST, VILLAGER_HIT_DAMAGE, VILLAGER_SWING_SECS, Villager, deposit,
     };
     use crate::iso::GroundPosition;
     use crate::map::Deposit;
     use crate::nav::{Footprint, NavGrid, building_footprint, cell_of};
-    use crate::run::{AppState, GameSave, RunPlugin};
+    use crate::run::{AppState, Enemy, Fallen, GameSave, Health, RunPlugin};
 
     const STEP: Duration = Duration::from_millis(100);
 
@@ -1054,6 +1163,35 @@ mod tests {
 
     fn building_cell(offset: IVec2) -> IVec2 {
         building_footprint().max + offset
+    }
+
+    /// A grunt with `health` left, at `ground`: far enough out that it walks for a long while
+    /// before it reaches the building.
+    fn grunt(app: &mut App, ground: Vec2, health: f32) -> Entity {
+        app.world_mut()
+            .spawn((
+                Enemy,
+                Health {
+                    current: health,
+                    max: 100.0,
+                },
+                GroundPosition(ground),
+            ))
+            .id()
+    }
+
+    fn health(app: &App, entity: Entity) -> f32 {
+        app.world()
+            .get::<Health>(entity)
+            .expect("has health")
+            .current
+    }
+
+    fn move_to(app: &mut App, entity: Entity, ground: Vec2) {
+        app.world_mut()
+            .get_mut::<GroundPosition>(entity)
+            .expect("placed")
+            .0 = ground;
     }
 
     #[test]
@@ -1250,6 +1388,70 @@ mod tests {
         cells.sort_by_key(|c| (c.x, c.y));
         cells.dedup();
         assert_eq!(cells.len(), 3);
+    }
+
+    #[test]
+    fn a_villager_sent_at_a_grunt_chases_it_and_hits_it_a_point_a_swing() {
+        let mut app = running_app(Terrain::Bare);
+        let worker = villagers(&mut app)[0];
+        move_to(&mut app, worker, Vec2::new(-50.0, 10.0));
+        let enemy = grunt(&mut app, Vec2::new(-60.0, 20.0), 100.0);
+        order(&mut app, vec![worker], Target::Thing(enemy));
+
+        let mut first_hit = None;
+        let mut last = health(&app, enemy);
+        for frame in 0..200_u16 {
+            app.update();
+            let now = health(&app, enemy);
+            if (now - last).abs() > f32::EPSILON {
+                assert!(
+                    (last - now - VILLAGER_HIT_DAMAGE).abs() < f32::EPSILON,
+                    "one blow took {} off",
+                    last - now
+                );
+                first_hit.get_or_insert(frame);
+            }
+            last = now;
+        }
+
+        let first_hit = first_hit.expect("the villager caught up and hit the grunt");
+        let fighting = villager(&app, worker);
+        assert_eq!(fighting.task, Task::Attack { enemy });
+        assert!(fighting.working);
+        let swinging_secs = STEP.as_secs_f32() * f32::from(200 - first_hit);
+        let blows = (100.0 - last) / VILLAGER_HIT_DAMAGE;
+        let expected = (swinging_secs / VILLAGER_SWING_SECS).floor() + 1.0;
+        assert!(
+            (blows - expected).abs() <= 1.0,
+            "{blows} blows in {swinging_secs} s"
+        );
+        let apart = app
+            .world()
+            .get::<GroundPosition>(worker)
+            .expect("placed")
+            .0
+            .distance(app.world().get::<GroundPosition>(enemy).expect("placed").0);
+        assert!(apart <= 1.5, "fighting {apart} m away");
+    }
+
+    #[test]
+    fn a_villager_whose_grunt_falls_takes_on_the_next_then_stands_idle() {
+        let mut app = running_app(Terrain::Bare);
+        let worker = villagers(&mut app)[0];
+        move_to(&mut app, worker, Vec2::new(-60.0, 20.0));
+        let first = grunt(&mut app, Vec2::new(-60.5, 20.0), 1.0);
+        let second = grunt(&mut app, Vec2::new(-64.0, 22.0), 1.0);
+        let far = grunt(&mut app, Vec2::new(60.0, -20.0), 100.0);
+        order(&mut app, vec![worker], Target::Thing(first));
+
+        run_for(&mut app, Duration::from_secs(1));
+        assert!(app.world().get::<Fallen>(first).is_some());
+        assert_eq!(villager(&app, worker).task, Task::Attack { enemy: second });
+
+        run_for(&mut app, Duration::from_secs(5));
+        assert!(app.world().get::<Fallen>(second).is_some());
+        assert_eq!(villager(&app, worker).task, Task::Idle);
+        assert!((health(&app, far) - 100.0).abs() < f32::EPSILON);
     }
 
     #[test]

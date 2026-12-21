@@ -867,7 +867,7 @@ mod tests {
         SheetManifest, TREE_MIX, TREES_MANIFEST, VILLAGER_MANIFEST, VillagerClips, anchor,
         direction_sector, ground_layout, keep_ground_under_view, tree_pick,
     };
-    use crate::economy::{ResourceKind, VILLAGER_WALK_SPEED_M};
+    use crate::economy::{ResourceKind, VILLAGER_SWING_SECS, VILLAGER_WALK_SPEED_M};
     use crate::menu::TORCH_ICON_SIZE;
     use crate::nav::cell_centre;
     use crate::run::{ENEMY_STRIKE_TIME, FALLEN_LIFETIME};
@@ -930,6 +930,15 @@ mod tests {
             .expect("the villager has a walk clip");
         assert_eq!(walk.duration(), Duration::from_millis(800));
         assert!((VILLAGER_WALK_SPEED_M - 1.5).abs() < 1e-6);
+    }
+
+    /// A fighting villager plays its work clip and lands one blow per loop of it.
+    #[test]
+    fn a_villager_lands_one_blow_per_swing_of_its_work_clip() {
+        let work = sheet(VILLAGER_MANIFEST)
+            .clip("villager", "work")
+            .expect("the villager has a work clip");
+        assert!((work.duration().as_secs_f32() - VILLAGER_SWING_SECS).abs() < 1e-6);
     }
 
     #[test]

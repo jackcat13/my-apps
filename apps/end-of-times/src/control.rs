@@ -606,8 +606,9 @@ fn left_click(
     }
 }
 
-/// Right button: cancels laying out a farm; otherwise sends the selected villagers to gather from
-/// (or build) what was clicked, or to the ground clicked.
+/// Right button: cancels laying out a farm; otherwise sends the selected villagers to fight the
+/// grunt clicked, to gather from (or build) what was clicked, or to the ground clicked. A grunt is
+/// picked over what it stands by, the way [`clicked`] picks units first.
 #[expect(
     clippy::needless_pass_by_value,
     reason = "Pointer holds Res<T>s, Bevy SystemParams; systems take them by value"
@@ -616,6 +617,7 @@ fn right_click(
     pointer: Pointer,
     mut placing: ResMut<PlacingFarm>,
     selected: Query<Entity, (With<Villager>, With<Selected>)>,
+    grunts: Query<(Entity, &GroundPosition), With<Enemy>>,
     nodes: Query<(Entity, &GroundPosition, &ResourceNode)>,
     farms: Query<(Entity, &GroundPosition), With<Farm>>,
     mut orders: MessageWriter<Order>,
@@ -637,16 +639,17 @@ fn right_click(
     if villagers.is_empty() {
         return;
     }
-    let thing = frontmost(
+    let thing = clicked(
         cursor,
+        grunts
+            .iter()
+            .map(|(entity, ground)| (entity, ground.0, GRUNT_SILHOUETTE)),
         nodes
             .iter()
-            .map(|(entity, ground, node)| (entity, ground.0, node_silhouette(node.kind)))
-            .chain(
-                farms
-                    .iter()
-                    .map(|(entity, ground)| (entity, ground.0, FARM_SILHOUETTE)),
-            ),
+            .map(|(entity, ground, node)| (entity, ground.0, node_silhouette(node.kind))),
+        farms
+            .iter()
+            .map(|(entity, ground)| (entity, ground.0, FARM_SILHOUETTE)),
     );
     let target = thing.map_or_else(|| Target::Ground(to_ground(cursor)), Target::Thing);
     orders.write(Order { villagers, target });
@@ -990,8 +993,8 @@ fn draw_overlays(
 }
 
 /// For each selected villager that is busy, a faint dotted line from its ring to what it works on
-/// (the tree, ore node or farm it gathers from, the farm it builds, or where it is walking to), and
-/// a faint cross on that, so what it is doing reads at a glance.
+/// (the tree, ore node or farm it gathers from, the farm it builds, the grunt it fights, or where it
+/// is walking to), and a faint cross on that, so what it is doing reads at a glance.
 fn draw_tasks(
     mut gizmos: Gizmos,
     selected: Query<(&Villager, &Route, &GroundPosition), With<Selected>>,
@@ -1027,6 +1030,7 @@ fn task_target(task: Task, route: &Route, place: impl Fn(Entity) -> Option<Vec2>
         Task::Walk => route.0.back().copied(),
         Task::Gather { target, .. } => place(target),
         Task::Build { site } => place(site),
+        Task::Attack { enemy } => place(enemy),
     }
 }
 
@@ -1140,6 +1144,11 @@ mod tests {
         assert_eq!(
             task_target(Task::Build { site }, &route, place),
             Some(Vec2::new(-4.0, 2.0))
+        );
+        assert_eq!(
+            task_target(Task::Attack { enemy: tree }, &route, place),
+            Some(Vec2::new(3.0, 1.0)),
+            "a fighter points at its grunt, not at where its chase leads"
         );
         assert_eq!(task_target(gather(felled), &route, place), None);
         assert_eq!(task_target(Task::Walk, &Route::default(), place), None);
