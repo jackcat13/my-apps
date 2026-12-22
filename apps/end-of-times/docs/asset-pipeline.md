@@ -8,7 +8,7 @@ rendered by code in Blender**, then drawn by Bevy as plain sprites. The code liv
 blender -b --factory-startup -P apps/end-of-times/tools/art-rig/bake.py -- all
 ```
 
-The main menu is drawn from the same sprites: `src/menu.rs` stages the Main building and idling
+The main menu is drawn from the same sprites: `src/menu.rs` stages the Town center and idling
 grunts as a live scene. Illustrations that are never drawn in the game world (none today) would
 still come from image generation; see `AGENTS.md` → "Illustrations (Nano Banana Pro)".
 
@@ -48,10 +48,10 @@ besides Blender itself.
 | File (under `assets/images/`) | Size | What it is | Drawn by |
 |---|---|---|---|
 | `world/ground.png` | 1024×512 | Seamless ground tile (packed earth, stones, moss) | `world.rs::spawn_ground`, tiled |
-| `world/main_building.png` | ~220×259 | The Main building (stone keep, timber storey, hip roof) | `world.rs::dress_building` |
-| `world/main_building_ground.png` | ~327×175 | The building's moon shadow and torch/door light pools on the ground | child of the building, just above the ground |
-| `world/torch_flame.png` + `.atlas.ron` | 6 frames | Looping torch flame | one child per torch |
-| `world/main_building.ron` | — | Pivots of both building layers, torch positions | `world.rs::load_art` |
+| `world/town_center.png` | ~266×248 | The Town center (a village square: thatched hall, two open sheds, campfire) | `world.rs::dress_building` |
+| `world/town_center_ground.png` | ~264×170 | The building's moon shadow and its fires' light pools on the ground | child of the building, just above the ground |
+| `world/torch_flame.png` + `.atlas.ron` | 6 frames | Looping torch flame | one child per torch, three on the campfire |
+| `world/town_center.ron` | — | Pivots of both building layers, flame positions | `world.rs::load_art` |
 | `units/grunt.png` + `.atlas.ron` | 28 × 8 frames | The grunt: idle, walk, attack, death, in 8 directions | `world.rs::dress_grunts` |
 | `units/villager.png` + `.atlas.ron` | 28 × 8 frames | The villager: idle, walk, work (pick swing), carry (sack), in 8 directions | `world.rs::dress_villagers` |
 | `world/trees.png` + `.atlas.ron` | 4 stills | Two oaks, a pine and a dead snag | `world.rs::dress_resource_nodes` |
@@ -92,7 +92,7 @@ px per metre up.** The ground grid comes out as a true 2:1 diamond.
 
 `src/iso.rs` holds the same numbers (`PX_PER_M_ACROSS`, `PX_PER_M_DEEP`, `PX_PER_M_UP`).
 Gameplay stores positions as `GroundPosition` in `(u, v)` metres, and `place_on_screen` turns them
-into pixels. A model's own X/Y axes (the Main building's walls) run diagonally on screen, so a
+into pixels. A model's own X/Y axes (the Town center's walls) run diagonally on screen, so a
 square of half-size `h` around the building is the set `max(|X|, |Y|) = h`, which is
 `iso::square_distance` in `(u, v)`.
 
@@ -131,7 +131,7 @@ light falloff, **lights never carry colour into the image**:
 With the *Standard* view transform an emitted `palette.linear(c)` renders as exactly `c`.
 
 The moon sits in front of the scene and to the left (`scene.MOON_AZIMUTH = −72.5°`, elevation
-50°). It lights the −Y door face fully and the +X face at a grazing angle, so the two visible faces
+50°). It lights the −Y face fully and the +X face at a grazing angle, so the two visible faces
 always read as different tones. Unit materials ignore the red channel, so a unit bake reuses it for
 a steeper "contact shadow" sun that casts the short shadow under its feet (`scene.moonlight`).
 
@@ -214,25 +214,35 @@ monsters with a rim").
   the last frames.
 - A whole bake renders 8 directions × 28 frames at 176×120 (×4 supersampled).
 
-### 4.2 Main building (`eot/assets/main_building.py`)
+### 4.2 Town center (`eot/assets/town_center.py`)
 
-A stone keep on a battered plinth, a jettied timber upper storey, a hip roof of slate and a stone
-chimney, with two torches flanking a glowing doorway on the −Y face (the face toward the camera's
-lower left). `FOOTPRINT_HALF = 2.15` m is the plinth's half-width; `run.rs`
-`BUILDING_FOOTPRINT_HALF_M` must match it, since grunts stop at that square.
+A primitive settlement's heart, kept early-age on purpose (`docs/design.md`, "Ages"): a village
+square of trodden earth, open toward the camera. A hall of purple daub under a hipped thatch roof
+fills the back corner (−X, +Y), with a doorway in each wall on the square. An open thatched shed
+runs out from it down each side: food (sacks, baskets) along −X, cut logs along +Y. On the square
+stand a campfire with log seats, two torch posts and a totem flying the village's red ochre banner.
+A flame is always drawn over the building, so keep torches where nothing in front should hide
+them, and clear of the roofs behind. All of it stands on a low platform edged with fieldstone:
+`FOOTPRINT_HALF = 2.9` m is its half-width; `run.rs` `BUILDING_FOOTPRINT_HALF_M` must match it, since grunts stop at that
+square. Keep it under `ground.BUILDING_CLEARANCE` (3.0 m), or stones and grass baked into the
+ground tile poke out from under it.
+
+The fires stand on the model itself, so its materials take far more light per warm band than the
+ground does (`WALL_FIRE_SCALE`, `DAUB_FIRE_SCALE`, `YARD_FIRE_SCALE`). Lower them and the yard
+burns solid orange.
 
 It bakes three outputs, all centred on the footprint's centre:
 
-1. **The building alone** (`main_building.png`), drawn at the building's depth so units y-sort
+1. **The building alone** (`town_center.png`), drawn at the building's depth so units y-sort
    against it.
-2. **Its ground layer** (`main_building_ground.png`): the moon shadow and the warm light pools the
-   torches and doorway throw on the ground. It is rendered as the **difference** between the ground
+2. **Its ground layer** (`town_center_ground.png`): the moon shadow and the warm light pools the
+   fires throw on the ground. It is rendered as the **difference** between the ground
    with and without the building, on the ground tile's own pixel grid. Only the pixels the
    building changes are kept, so the layer lines up with the tile exactly. The game draws it just
    above the ground and under every unit.
-3. **The torch flame** (`torch_flame.png`), a 6-frame loop. `main_building.ron` gives the torch
-   positions in pixels from the building's centre. The game places a flame at each, the second
-   half a cycle out of phase.
+3. **The torch flame** (`torch_flame.png`), a 6-frame loop. `town_center.ron` gives the flame
+   positions in pixels from the building's centre. The game places a flame at each, out of
+   phase with one another.
 
 Lighting is baked: the warm pools are part of the ground layer, not dynamic lights.
 
@@ -272,7 +282,7 @@ so it keeps to a narrow mid-dark band: plates `earth0`–`earth3` (stones `purpl
 no `void` in its cracks, since `void` is the grunts' bodies and every unit's outline. The grunts
 then read as near-black silhouettes on it, and the villagers as the lightest figures on it. Any
 change to these ramps must keep that order (grunt < ground < villager tunic). Re-bake
-`main_building` after `ground`: its ground layer is rendered from the same materials.
+`town_center` after `ground`: its ground layer is rendered from the same materials.
 
 The game draws the tile with `SpriteImageMode::Tiled` across `world.rs::ground_layout()`, which
 covers the camera's view in whole tiles round a tile corner, so the tiles stay on that lattice as
@@ -291,7 +301,7 @@ whenever its size changes.
 | `grunt.STANCE`, `STRIDE`, walk clip 8 frames at 10 fps | `run::ENEMY_WALK_SPEED_M = 2·STRIDE / (STANCE · 0.8 s)` | Feet do not slide on the ground. |
 | attack clip 6 frames at 12 fps | `run::ENEMY_STRIKE_TIME = 500 ms` | The blow lands at the end of the swing. |
 | death clip 8 frames at 10 fps | `run::FALLEN_LIFETIME`, `world::FALLEN_FADE` | The body has fallen before it fades out. |
-| `main_building.FOOTPRINT_HALF = 2.15` | `run::BUILDING_FOOTPRINT_HALF_M` | Grunts strike at the plinth, not in mid-air or inside the wall. |
+| `town_center.FOOTPRINT_HALF = 2.9` | `run::BUILDING_FOOTPRINT_HALF_M` | Grunts strike at the platform's edge, not in mid-air or inside the wall. |
 | `villager.SPEED = 1.5`, `CYCLE = 0.8`, walk clip 8 frames at 10 fps | `economy::VILLAGER_WALK_SPEED_M = 1.5` | Feet do not slide on the ground. |
 | `farm.HALF = 1.5` | `economy::FARM_CELLS = 3`, `control::FARM_SILHOUETTE` | The field covers the cells it takes up (walked over, never built over), and clicks land on the plot drawn. |
 | trees and ores fit in one 1 m cell at their base | `economy::deposit` (`Footprint::cell`) | Villagers stop beside the trunk or heap, not inside it. |
@@ -316,7 +326,7 @@ whenever its size changes.
   child silhouette: its own sheet, built on the CPU once loaded, with the solid pixels on a
   checkerboard turned white and everything else (the alpha-150 shadow included) cleared, tinted
   `ember4` for villagers and `essence3` for grunts. It shows while at least 40% of the unit's
-  solid pixels are covered by solid pixels of the Main building, a tree or an ore heap drawn in
+  solid pixels are covered by solid pixels of the Town center, a tree or an ore heap drawn in
   front of it. The dither keeps every drawn pixel on the palette. This relies on §3.4's alpha
   convention: solid pixels at 255, shadow at 150.
 
@@ -330,7 +340,7 @@ Run automatically by the bake (each one stops the bake on failure):
 |---|---|---|
 | Ground penetration | `sheet.check_ground` | A pose that pushes a limb through the ground. |
 | Tile seam | `ground.py` | A prop or texture that does not wrap (at most 8 mismatched pixels across the wrap). |
-| Ground layer alignment | `main_building._tile_check` | The building's ground drifting off the tile's pixel grid (at most 0.1% of pixels differ). |
+| Ground layer alignment | `town_center._tile_check` | The building's ground drifting off the tile's pixel grid (at most 0.1% of pixels differ). |
 | Off-palette colour | `render.classify` (warning) | A material that blends instead of choosing. |
 | Palette names | `palette.py` import | A named colour that is not in `palette.hex`. |
 
@@ -383,7 +393,7 @@ if needed, then bake `all`.
 4. Load its manifest in `world.rs` and dress it on `Added<YourMarker>`.
 
 **Add a still prop:** write a module that models its variants and hands them to `props.bake`
-(see `trees.py`). **Add a building:** follow `main_building.py`. If it lights or shades the ground, bake a
+(see `trees.py`). **Add a building:** follow `town_center.py`. If it lights or shades the ground, bake a
 ground layer the same way so it lines up with the tile. Add its footprint to `run.rs` as a
 constant that must match the rig.
 
@@ -391,7 +401,7 @@ constant that must match the rig.
 
 ## 8. Known limits and next steps
 
-- **Baked light only.** Torch and doorway light is painted into the building's ground layer.
+- **Baked light only.** Torch and campfire light is painted into the building's ground layer.
   Grunts walking into a light pool stay moonlit. Dynamic lights would need a normal-map pass per
   sheet and a custom `Material2d`; the light-channel split (§3.3) is the natural place to emit one.
 - **One grunt size.** Earlier sprites varied enemy size by scaling, which breaks the pixel grid.

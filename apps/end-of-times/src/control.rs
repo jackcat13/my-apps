@@ -1,6 +1,6 @@
 //! Commanding the village with the mouse, the way real-time strategy games do: left-click a
 //! villager (or drag a box round several) to select them, right-click a tree, an ore node or a
-//! farm to set them gathering there, or the ground to send them there. Select the Main building
+//! farm to set them gathering there, or the ground to send them there. Select the Town center
 //! to train villagers; with villagers selected, the farm button lays out a farm for them to build.
 //! A grunt, a tree, an ore node or a farm can be clicked too, to look at it. Whatever single thing
 //! is selected, the panel gives its exact health: a tree's or ore node's is what it still holds, a
@@ -12,7 +12,7 @@
 //! and loads the pixel font, so like `hud.rs` it is never added under `MinimalPlugins`; what it
 //! decides is in plain functions the tests call directly.
 //!
-//! Hotkeys: `H` selects the Main building, `V` trains a villager there, `F` starts laying out a
+//! Hotkeys: `H` selects the Town center, `V` trains a villager there, `F` starts laying out a
 //! farm, `Esc` cancels the farm or clears the selection, and `Shift` adds to the selection or keeps
 //! laying out farms.
 
@@ -35,7 +35,7 @@ use crate::menu::{
 use crate::nav::{Footprint, NavGrid, building_footprint, cell_of};
 use crate::palette::{EMBER2, EMBER5, ESSENCE3, MOSS2, PURPLE5, PURPLE6, VOID};
 use crate::run::{
-    AppState, BUILDING_FOOTPRINT_HALF_M, Enemy, Fallen, Health, MainBuilding, Simulation,
+    AppState, BUILDING_FOOTPRINT_HALF_M, Enemy, Fallen, Health, Simulation, TownCenter,
 };
 
 /// How far, in screen pixels, the cursor may move between pressing and releasing the left button
@@ -54,10 +54,11 @@ const GRUNT_SILHOUETTE: Silhouette = Silhouette {
     half_m: 0.4,
     height_m: 1.35,
 };
-/// How tall the Main building is picked above its base, in metres: between the eaves (4.5 m) and
-/// the roof's apex (7 m) in `tools/art-rig/eot/assets/main_building.py`, where the roof narrows.
-const BUILDING_PICK_HEIGHT_M: f32 = 5.5;
-/// The Main building as drawn: its square base swept straight up by [`BUILDING_PICK_HEIGHT_M`].
+/// How tall the Town center is picked above its base, in metres: between its hall's eaves
+/// (2.12 m) and ridge (4.35 m) in `tools/art-rig/eot/assets/town_center.py`, so the open square
+/// and the low sheds are not swept far past what is drawn.
+const BUILDING_PICK_HEIGHT_M: f32 = 3.0;
+/// The Town center as drawn: its square base swept straight up by [`BUILDING_PICK_HEIGHT_M`].
 const BUILDING_SILHOUETTE: Silhouette = Silhouette {
     half_m: BUILDING_FOOTPRINT_HALF_M,
     height_m: BUILDING_PICK_HEIGHT_M,
@@ -171,7 +172,7 @@ struct SelectionText;
 #[derive(Component, Debug)]
 struct HealthText;
 
-/// Says how training is going, when the Main building is selected.
+/// Says how training is going, when the Town center is selected.
 #[derive(Component, Debug)]
 struct TrainingText;
 
@@ -224,7 +225,7 @@ struct Selection {
 impl Selection {
     fn describe(self) -> String {
         if self.building {
-            return "MAIN BUILDING".to_owned();
+            return "TOWN CENTER".to_owned();
         }
         if let Some(lone) = self.lone {
             return lone.describe();
@@ -247,7 +248,7 @@ type SelectedKinds<'w, 's> = Query<
     's,
     (
         Has<Villager>,
-        Has<MainBuilding>,
+        Has<TownCenter>,
         Has<Enemy>,
         Option<&'static ResourceNode>,
         Option<&'static Farm>,
@@ -341,7 +342,7 @@ enum Pick {
 
 /// What a left click at `cursor` (a world point) lands on, each candidate given with where it
 /// stands and its shape: the frontmost of the `units` (villagers and grunts) under it, or else of
-/// what `stands` (the Main building, trees and ore nodes), or else of what lies `flat` (farms).
+/// what `stands` (the Town center, trees and ore nodes), or else of what lies `flat` (farms).
 /// Units come first even when something is drawn in front of them, since `xray.rs` then draws
 /// their silhouette over it, and that is what was clicked. Farms come last, as what stands on or
 /// beside one is drawn over it.
@@ -396,8 +397,8 @@ fn hotkeys(
     keys: Res<ButtonInput<KeyCode>>,
     mut commands: Commands,
     mut placing: ResMut<PlacingFarm>,
-    selected: Query<(Entity, Has<Villager>, Has<MainBuilding>), With<Selected>>,
-    building: Query<Entity, With<MainBuilding>>,
+    selected: Query<(Entity, Has<Villager>, Has<TownCenter>), With<Selected>>,
+    building: Query<Entity, With<TownCenter>>,
     stock: Res<Stock>,
     mut train: MessageWriter<TrainVillager>,
 ) {
@@ -461,12 +462,12 @@ struct Clickable<'w, 's> {
     grunts: Query<'w, 's, (Entity, &'static GroundPosition), With<Enemy>>,
     nodes: Query<'w, 's, (Entity, &'static GroundPosition, &'static ResourceNode)>,
     farms: Query<'w, 's, (Entity, &'static GroundPosition), With<Farm>>,
-    building: Query<'w, 's, Entity, With<MainBuilding>>,
-    /// The thing selected on its own, if it is not the Main building.
+    building: Query<'w, 's, Entity, With<TownCenter>>,
+    /// The thing selected on its own, if it is not the Town center.
     selected_lone: Query<'w, 's, Entity, (With<Selected>, LoneKinds)>,
 }
 
-/// What is only ever selected on its own, besides the Main building: see [`Lone`].
+/// What is only ever selected on its own, besides the Town center: see [`Lone`].
 type LoneKinds = Or<(With<Enemy>, With<ResourceNode>, With<Farm>)>;
 
 impl Clickable<'_, '_> {
@@ -500,7 +501,7 @@ impl Clickable<'_, '_> {
     }
 
     /// What is left selected on its own after a click on `target` (`None`: empty ground), unless
-    /// that is the Main building. Such a thing is only ever selected on its own: picking anything
+    /// that is the Town center. Such a thing is only ever selected on its own: picking anything
     /// else lets go of it, except a shift-click on empty ground, which changes nothing.
     fn kept_lone(&self, target: Option<Pick>, additive: bool) -> Option<Entity> {
         match target {
@@ -602,7 +603,7 @@ fn left_click(
                 select(entity, false);
             }
         }
-        // The Main building, or anything else on its own (seen to above).
+        // The Town center, or anything else on its own (seen to above).
         Some(Pick::Building | Pick::Lone(_)) => {
             for (entity, _, _) in &things.villagers {
                 select(entity, false);
@@ -939,7 +940,7 @@ fn set_text(text: &mut Mut<Text>, line: String) {
     }
 }
 
-/// How training is going, while the Main building is selected and something is queued.
+/// How training is going, while the Town center is selected and something is queued.
 fn training_line(selection: Selection, training: &Training) -> String {
     if !selection.building || training.queued == 0 {
         return String::new();
@@ -971,7 +972,7 @@ fn draw_overlays(
         (
             Option<&GroundPosition>,
             Option<&Footprint>,
-            Has<MainBuilding>,
+            Has<TownCenter>,
             Has<Enemy>,
         ),
         With<Selected>,
@@ -1242,7 +1243,7 @@ mod tests {
         assert_eq!(frontmost(to_screen(Vec2::new(5.0, 5.0)), candidates), None);
     }
 
-    /// The Main building as a candidate for [`clicked`].
+    /// The Town center as a candidate for [`clicked`].
     const BUILDING: [(&str, Vec2, super::Silhouette); 1] =
         [("building", Vec2::ZERO, BUILDING_SILHOUETTE)];
 
@@ -1384,7 +1385,7 @@ mod tests {
         assert!(Command::BuildFarm.shown(villagers));
         assert!(!Command::TrainVillager.shown(villagers));
         assert!(Selection::default().is_empty());
-        assert_eq!(building.describe(), "MAIN BUILDING");
+        assert_eq!(building.describe(), "TOWN CENTER");
         assert_eq!(villagers.describe(), "2 VILLAGERS");
         // A grunt is only looked at: the panel names it and offers nothing.
         assert!(!grunt.is_empty());

@@ -1,5 +1,5 @@
-//! Dresses the game in its baked art: the tiled ground, the Main building with its firelit ground
-//! layer and burning torches, the grunts' and villagers' animated sprite sheets, and the still
+//! Dresses the game in its baked art: the tiled ground, the Town center with its firelit ground
+//! layer and burning fires, the grunts' and villagers' animated sprite sheets, and the still
 //! trees, ore heaps and farms, in the run and in the main menu's scene alike (`menu.rs` spawns the same markers the run does). Every image here is
 //! rendered by `tools/art-rig/bake.py` (see `docs/asset-pipeline.md`), which writes a RON manifest
 //! next to it; the manifests are compiled in, so a sheet's layout can never drift from the code
@@ -26,20 +26,20 @@ use crate::iso::{GroundPosition, to_screen};
 use crate::map::SplitMix64;
 use crate::menu::{Lurker, TorchIcon};
 use crate::nav::cell_of;
-use crate::run::{Enemy, Fallen, MainBuilding, Striking};
+use crate::run::{Enemy, Fallen, Striking, TownCenter};
 
 const GROUND_IMAGE: &str = "images/world/ground.png";
 /// `ground.png`'s size: one tile, 32 m along each of the ground's diagonal axes.
 const GROUND_TILE_PX: Vec2 = Vec2::new(1024.0, 512.0);
 const GROUND_Z: f32 = -10.0;
 
-const BUILDING_IMAGE: &str = "images/world/main_building.png";
-const BUILDING_GROUND_IMAGE: &str = "images/world/main_building_ground.png";
-const BUILDING_MANIFEST: &str = include_str!("../assets/images/world/main_building.ron");
-/// The building's ground layer (its moon shadow and the torches' firelight pools) sits on the
+const BUILDING_IMAGE: &str = "images/world/town_center.png";
+const BUILDING_GROUND_IMAGE: &str = "images/world/town_center_ground.png";
+const BUILDING_MANIFEST: &str = include_str!("../assets/images/world/town_center.ron");
+/// The building's ground layer (its moon shadow and its fires' light pools) sits on the
 /// ground, under every grunt, rather than at the building's own depth.
 const BUILDING_GROUND_Z: f32 = GROUND_Z + 1.0;
-/// Torch flames draw just in front of the wall they hang on.
+/// Flames draw just in front of the building they burn on.
 const FLAME_Z: f32 = 0.001;
 
 const FLAME_IMAGE: &str = "images/world/torch_flame.png";
@@ -123,13 +123,14 @@ struct ClipManifest {
     looping: bool,
 }
 
-/// The Main building's manifest (`main_building.ron`).
+/// The Town center's manifest (`town_center.ron`).
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 struct BuildingManifest {
     sprite: ImageManifest,
     ground: ImageManifest,
-    /// Where each torch hangs, in pixels from the building's centre, x right and y down.
-    torches: Vec<(i32, i32)>,
+    /// Where each flame burns (torches, then the campfire's), in pixels from the
+    /// building's centre, x right and y down.
+    flames: Vec<(i32, i32)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
@@ -281,8 +282,8 @@ struct Art {
     building_anchor: Anchor,
     building_ground: Handle<Image>,
     building_ground_anchor: Anchor,
-    /// Where each torch's flame hangs, relative to the building's centre, +y up.
-    torches: Vec<Vec2>,
+    /// Where each flame burns, relative to the building's centre, +y up.
+    flames: Vec<Vec2>,
     flame: Sheet,
     burn: Clip,
     grunt: Sheet,
@@ -387,10 +388,10 @@ fn load_art(
 
     #[expect(
         clippy::cast_precision_loss,
-        reason = "torch offsets are a few dozen pixels, exact in f32"
+        reason = "flame offsets are a few dozen pixels, exact in f32"
     )]
-    let torches = building
-        .torches
+    let flames = building
+        .flames
         .iter()
         .map(|&(x, y)| Vec2::new(x as f32, -y as f32))
         .collect();
@@ -408,7 +409,7 @@ fn load_art(
             building.ground.height,
             building.ground.origin,
         ),
-        torches,
+        flames,
         burn: flame.clip("torch_flame", "burn")?,
         flame: Sheet::load(&flame, FLAME_IMAGE, &asset_server, &mut layouts),
         idle: grunt.clip("grunt", "idle")?,
@@ -547,8 +548,8 @@ impl ClipPlayer {
 #[derive(Component, Debug)]
 struct GruntArt;
 
-/// The building's sprite, plus its ground layer and a flame on each torch as children. The two
-/// flames start half a cycle apart so they don't flicker in step.
+/// The building's sprite, plus its ground layer and its burning flames as children. The
+/// flames start on different frames so they don't flicker in step.
 #[expect(
     clippy::needless_pass_by_value,
     reason = "Res<T> is a Bevy SystemParam; systems take it by value, not by reference"
@@ -556,7 +557,7 @@ struct GruntArt;
 fn dress_building(
     mut commands: Commands,
     art: Res<Art>,
-    buildings: Query<Entity, Added<MainBuilding>>,
+    buildings: Query<Entity, Added<TownCenter>>,
 ) {
     for building in &buildings {
         commands
@@ -571,13 +572,15 @@ fn dress_building(
                     art.building_ground_anchor,
                     Transform::from_xyz(0.0, 0.0, BUILDING_GROUND_Z),
                 ));
-                for (i, torch) in art.torches.iter().enumerate() {
+                for (i, place) in art.flames.iter().enumerate() {
                     let mut flame = ClipPlayer::new(art.burn, art.flame.columns, 0);
-                    flame.frame = (i * art.burn.frames / 2) % art.burn.frames;
+                    // Half a cycle apart, shifted a frame every other flame, so neither the two
+                    // torches nor the campfire's flames flicker in step.
+                    flame.frame = (i * (art.burn.frames / 2) + i / 2) % art.burn.frames;
                     parent.spawn((
                         art.flame.sprite(flame.atlas_index()),
                         art.flame.anchor,
-                        Transform::from_translation(torch.extend(FLAME_Z)),
+                        Transform::from_translation(place.extend(FLAME_Z)),
                         flame,
                     ));
                 }
@@ -901,7 +904,7 @@ mod tests {
 
         let building: BuildingManifest =
             ron::from_str(BUILDING_MANIFEST).expect("the baked building manifest parses");
-        assert_eq!(building.torches.len(), 2);
+        assert_eq!(building.flames.len(), 5);
 
         let villager = sheet(VILLAGER_MANIFEST);
         assert_eq!(usize::try_from(villager.directions), Ok(DIRECTIONS));
@@ -996,12 +999,12 @@ mod tests {
         let building: BuildingManifest =
             ron::from_str(BUILDING_MANIFEST).expect("the baked building manifest parses");
         assert_eq!(
-            png_size(include_bytes!("../assets/images/world/main_building.png")),
+            png_size(include_bytes!("../assets/images/world/town_center.png")),
             UVec2::new(building.sprite.width, building.sprite.height)
         );
         assert_eq!(
             png_size(include_bytes!(
-                "../assets/images/world/main_building_ground.png"
+                "../assets/images/world/town_center_ground.png"
             )),
             UVec2::new(building.ground.width, building.ground.height)
         );

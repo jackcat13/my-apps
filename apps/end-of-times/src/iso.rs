@@ -1,11 +1,11 @@
 //! The isometric projection the art is baked with (`tools/art-rig/eot/scene.py`), so gameplay can
 //! measure in metres on the ground while every sprite sits at the screen pixel its bake expects.
 //!
-//! The ground has two axes, both in metres from the Main building's centre: `u` runs toward
+//! The ground has two axes, both in metres from the Town center's centre: `u` runs toward
 //! screen-right and `v` toward the camera (screen-down). The baking camera looks down 60° from
 //! vertical along the ground's diagonal, so a metre across the screen is 32 px, a metre of depth
-//! is only 16 px and a metre of height is 32·sin 60° px. The models' own X/Y axes, which the Main
-//! building's walls follow, run diagonally across the screen: `u = (X + Y)/√2`, `v = (X − Y)/√2`.
+//! is only 16 px and a metre of height is 32·sin 60° px. The models' own X/Y axes, which the Town
+//! center's walls follow, run diagonally across the screen: `u = (X + Y)/√2`, `v = (X − Y)/√2`.
 //!
 //! Screen positions are Bevy world units, one per pixel, +y up.
 
@@ -25,7 +25,7 @@ pub(crate) const PX_PER_M_UP: f32 = 27.712_813;
 /// the spawn ring's full height stays well between the ground (`world::GROUND_Z`) and the HUD.
 const Z_PER_PX: f32 = 0.001;
 
-/// Where something stands on the ground, in metres from the Main building's centre (`x` = `u`,
+/// Where something stands on the ground, in metres from the Town center's centre (`x` = `u`,
 /// `y` = `v`). The source of truth for anything that moves: [`place_on_screen`] keeps its
 /// `Transform` in step, so gameplay never measures in screen pixels.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
@@ -110,7 +110,7 @@ mod tests {
 
     #[test]
     fn ground_points_land_where_the_bake_projects_them() {
-        for (x, y) in [(1.0, 0.0), (0.0, 1.0), (2.15, -2.15), (-3.0, 0.5)] {
+        for (x, y) in [(1.0, 0.0), (0.0, 1.0), (2.9, -2.9), (-3.0, 0.5)] {
             let ground = Vec2::new((x + y) / SQRT_2, (x - y) / SQRT_2);
             let screen = to_screen(ground);
             assert!(
@@ -122,7 +122,7 @@ mod tests {
 
     #[test]
     fn every_point_on_a_square_outline_is_the_same_distance_away() {
-        let half = 2.15;
+        let half = 2.9;
         for (x, y) in [(half, 0.0), (half, half), (-half, 1.0), (0.3, -half)] {
             let ground = Vec2::new((x + y) / SQRT_2, (x - y) / SQRT_2);
             assert!(

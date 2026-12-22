@@ -1,6 +1,6 @@
 //! Health bars over whatever has been worn down, the way real-time strategy games draw them: a
 //! short bar floating over it, filled with the share of its health it has left. That is the
-//! [`Health`] of the Main building, grunts and villagers, what a tree or ore node still holds
+//! [`Health`] of the Town center, grunts and villagers, what a tree or ore node still holds
 //! ([`ResourceNode::health`]), and how far a farm is built ([`Farm::health`]). Untouched things
 //! carry no bar, so a glance at the field shows what is hurt, half-felled or going up. The exact
 //! figure is in the selection panel (`control.rs`).
@@ -17,7 +17,7 @@ use bevy::sprite::Anchor;
 use crate::economy::{Farm, ResourceKind, ResourceNode};
 use crate::iso::{self, PX_PER_M_UP};
 use crate::palette::{EMBER4, EMBER5, ESSENCE3, PURPLE1, VOID};
-use crate::run::{Enemy, Fallen, Health, MainBuilding};
+use crate::run::{Enemy, Fallen, Health, TownCenter};
 
 /// Where bars draw: above every sprite on the ground (`iso::depth` keeps those within a few
 /// units of 0) and the xray silhouettes (`xray::GHOST_Z`), below the HUD's markers
@@ -43,11 +43,12 @@ struct BarShape {
     fill: Color,
 }
 
-/// The Main building's: wide, over the apex of its roof (`APEX_Z` in
-/// `tools/art-rig/eot/assets/main_building.py`).
+/// The Town center's: wide, clear of the crossed poles on the hall's ridge (`RIDGE_Z + HORN_Z` in
+/// `tools/art-rig/eot/assets/town_center.py`), which stand behind the centre and so draw higher
+/// than they are.
 const BUILDING_BAR: BarShape = BarShape {
     track_px: 46.0,
-    height_m: 7.0,
+    height_m: 6.5,
     fill: EMBER4,
 };
 /// A grunt's: over its head, about 1.35 m up (`tools/art-rig/eot/assets/grunt.py`).
@@ -82,7 +83,7 @@ const FARM_BAR: BarShape = BarShape {
 };
 
 impl BarShape {
-    /// The bar for an owner that is the Main building, a grunt, a tree or ore node, a farm, or
+    /// The bar for an owner that is the Town center, a grunt, a tree or ore node, a farm, or
     /// (none of those) a villager.
     const fn of(building: bool, enemy: bool, node: Option<ResourceKind>, farm: bool) -> Self {
         if building {
@@ -176,7 +177,7 @@ type MaybeWorn = (
 );
 
 /// What [`add_bars`] reads of a thing: its health, and what decides its bar's shape.
-type BarOwner = (Entity, Gauge, Has<MainBuilding>, Has<Enemy>, Has<Fallen>);
+type BarOwner = (Entity, Gauge, Has<TownCenter>, Has<Enemy>, Has<Fallen>);
 
 /// Gives each thing its bar the first time it is worn down. [`update_bars`] shows it.
 fn add_bars(mut commands: Commands, changed: Query<BarOwner, MaybeWorn>) {
@@ -265,7 +266,7 @@ mod tests {
         HealthBarParts, HealthBarPlugin, ORE_BAR, TRACK_HEIGHT_PX, TREE_BAR, VILLAGER_BAR, fill_px,
     };
     use crate::economy::{Farm, ResourceKind, ResourceNode, Villager};
-    use crate::run::{Enemy, Fallen, Health, MainBuilding};
+    use crate::run::{Enemy, Fallen, Health, TownCenter};
 
     const EVERY_BAR: [BarShape; 6] = [
         BUILDING_BAR,
@@ -385,7 +386,7 @@ mod tests {
         let mut app = app();
         let building = app
             .world_mut()
-            .spawn((MainBuilding, Health::full(200.0), Transform::default()))
+            .spawn((TownCenter, Health::full(200.0), Transform::default()))
             .id();
         app.update();
         hurt(&mut app, building, 190.0);

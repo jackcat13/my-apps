@@ -6,8 +6,8 @@ and ``v = (X - Y) / sqrt2`` screen-down. Textures repeat through ``Toon.periodic
 dead grass are scattered in that square and copied across its edges, so the tile wraps without
 a seam (``bake`` renders past the edges and checks it).
 
-The world origin sits on a tile corner. That is where the game puts the Main building, whose
-ground layer (``main_building.py``) re-renders this same ground lit by its torches: the two
+The world origin sits on a tile corner. That is where the game puts the Town center, whose
+ground layer (``town_center.py``) re-renders this same ground lit by its fires: the two
 match pixel for pixel, so only the pixels the building changes need to be drawn over the tile.
 """
 
@@ -46,9 +46,9 @@ BEVEL = 0.06
 """How far (m) the lit lip of a plate runs back from its crack: about one pixel."""
 
 BUILDING_CLEARANCE = 3.0
-"""No stone or grass within this half-width (m, square, around each tile corner): the Main
-building's plinth covers it, and a tuft poking out in front of the plinth would be drawn under
-the building sprite."""
+"""No stone or grass within this half-width (m, square, around each tile corner): the Town
+center's platform covers it, and a tuft poking out in front of the platform would be drawn under
+its sprite."""
 
 VOTE = render.Vote(coverage=0.0, weights={"earth0": 1.3, "earth4": 2.0, "earth5": 2.0, "purple5": 2.0, "purple4": 1.4, "purple3": 1.2})
 
