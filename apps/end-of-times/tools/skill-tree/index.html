@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skill tree · End of Times</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <h1>SKILL TREE</h1>
+  <div class="group" role="group" aria-label="Mode">
+    <button id="mode-edit" aria-pressed="true">Edit</button>
+    <button id="mode-try" aria-pressed="false">Try it</button>
+  </div>
+  <button id="add" class="primary">Add skill</button>
+  <button id="undo">Undo</button>
+  <button id="redo">Redo</button>
+  <button id="fit">Fit view</button>
+  <input id="search" type="search" placeholder="Find a skill" aria-label="Find a skill">
+  <span id="status" role="status"></span>
+</header>
+<div id="banner" role="alert" hidden></div>
+<main>
+  <div id="canvas">
+    <div id="world">
+      <svg id="edges" aria-hidden="true"></svg>
+      <div id="skills"></div>
+    </div>
+    <div id="marquee" hidden></div>
+    <div id="empty" hidden>
+      <p><strong>Double-click anywhere to place your first skill.</strong></p>
+      <p>Then drag from a square on its edge to empty space to grow the next one.</p>
+    </div>
+    <p id="hint"></p>
+  </div>
+  <aside id="inspector" aria-label="Details"></aside>
+</main>
+<div id="toast" role="status" hidden></div>
+<datalist id="stats">
+  <option value="Villager gather speed"><option value="Villager carry capacity">
+  <option value="Villager walk speed"><option value="Villager health">
+  <option value="Villager damage"><option value="Villager swing speed">
+  <option value="Villager training time"><option value="Villager food cost">
+  <option value="Training queue size"><option value="Starting villagers">
+  <option value="Starting food"><option value="Starting wood">
+  <option value="Farm wood cost"><option value="Farm build time"><option value="Farm health">
+  <option value="Farm yield speed"><option value="Town center health">
+  <option value="Dark essence per kill"><option value="Grunt walk speed">
+  <option value="Grunt health"><option value="Grunt damage"><option value="Grunt spawn interval">
+</datalist>
+<script type="module" src="/editor.js"></script>
+</body>
+</html>

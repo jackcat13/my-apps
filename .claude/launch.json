@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "skill-tree-editor",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": ["apps/end-of-times/tools/skill-tree/serve.py", "--no-open"],
+      "port": 8737
+    }
+  ]
+}

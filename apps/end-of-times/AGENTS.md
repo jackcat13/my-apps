@@ -141,6 +141,19 @@ draws it, and `tools/art-rig/README.md` for the commands.
 - `assets/images/generated/dark_essence_node.png` and `palisade_wall_segment.png` are older concept
   images no code draws. Build those features' sprites through the rig when they arrive.
 
+## Skill tree design
+
+The skill tree bought between runs is **designed by the user in a graph editor**,
+`tools/skill-tree/` (`python3 apps/end-of-times/tools/skill-tree/serve.py`), which saves to
+`assets/skill_tree.json`. Read `tools/skill-tree/README.md` for the file's format and rules before
+implementing or changing the tree. No game code reads the file yet.
+
+- The file is the user's design. Implement from it; don't add, reprice or rebalance skills unasked.
+- `effects[].stat` is free text. Agree what an unclear one means with the user before coding it.
+- The editor reloads the file when it changes on disk, so it can stay open while you edit it.
+- Its tests aren't part of the gate (it isn't Rust): run
+  `node --test apps/end-of-times/tools/skill-tree/model.test.mjs` after changing it.
+
 ## Illustrations (Nano Banana Pro)
 
 Illustrations that are never drawn in the game world are produced **manually with Nano Banana
