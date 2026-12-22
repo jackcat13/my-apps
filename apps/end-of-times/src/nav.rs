@@ -1,10 +1,10 @@
 //! Walking around what stands on the map. The map is a grid of one-metre cells laid out along the
-//! models' X/Y axes (the Main building's walls), so a cell is a diamond on screen and a building's
-//! square base covers whole cells. Trees, ore nodes and the Main building block the cells they
+//! models' X/Y axes (the Town center's walls), so a cell is a diamond on screen and a building's
+//! square base covers whole cells. Trees, ore nodes and the Town center block the cells they
 //! stand on; units walk round them. Farms are flat, so they block nothing: units walk over them.
 //!
 //! Two ways to get somewhere:
-//! - **Grunts** all want the same place, the Main building, so one [`FlowField`] holds every
+//! - **Grunts** all want the same place, the Town center, so one [`FlowField`] holds every
 //!   cell's walking distance to it. A grunt steps toward its lowest neighbour, looking a few cells
 //!   ahead so it walks straight lines rather than a staircase.
 //! - **Villagers** each want somewhere different, so each order runs an A* search
@@ -22,7 +22,7 @@ use bevy::prelude::*;
 
 use crate::run::BUILDING_FOOTPRINT_HALF_M;
 
-/// The map is a square of this many cells each way, centred on the Main building.
+/// The map is a square of this many cells each way, centred on the Town center.
 pub(crate) const MAP_CELLS: i32 = 384;
 /// Half the map's width, in metres (one cell is one metre).
 pub(crate) const MAP_HALF_M: f32 = 192.0;
@@ -165,7 +165,7 @@ impl Footprint {
     }
 }
 
-/// The Main building's base.
+/// The Town center's base.
 pub(crate) fn building_footprint() -> Footprint {
     Footprint::centred(BUILDING_FOOTPRINT_HALF_M)
 }
@@ -366,7 +366,7 @@ fn ring_cells(centre: IVec2, ring: i32) -> impl Iterator<Item = IVec2> {
     })
 }
 
-/// Every cell's walking cost to the Main building, for grunts. Kept up to date with the
+/// Every cell's walking cost to the Town center, for grunts. Kept up to date with the
 /// [`NavGrid`] as it changes.
 #[derive(Resource, Debug, Default)]
 pub(crate) struct FlowField {
@@ -537,7 +537,7 @@ pub(crate) enum Goal {
     /// That cell, or the free cell nearest it.
     Cell(IVec2),
     /// Any free cell right beside the footprint: where a villager works a tree, a mine, a farm,
-    /// or drops off at the Main building.
+    /// or drops off at the Town center.
     Beside(Footprint),
 }
 

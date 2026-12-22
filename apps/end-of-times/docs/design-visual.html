@@ -7,7 +7,7 @@
   q7 (original dark world, humans vs. monster hordes, inspired-not-copied by the two
   reference screenshots the user gave: Inmost's near-black-silhouette/cyan-rim pixel art, and
   an isometric ruined-stone-courtyard scene with torch-lit warm pools against cool moonlight),
-  q8 (enemies path straight at the main building, destroy whatever blocks the way),
+  q8 (enemies path straight at the town center, destroy whatever blocks the way),
   q10 (ramp-and-dip wave intensity, no hard safe phase), q11 (boss checkpoints bank
   meta-currency mid-run), q13 (Dark essence + Timber/Stone). All design questions in
   state.json are answered, so every region here is drawn as settled (none marked
@@ -35,7 +35,7 @@
     instead of symmetrical diamond/eye blobs. The defender is a distinct upright humanoid
     silhouette carrying a spear with a warm ember tip, for silhouette contrast against the
     hunched monsters.
-  - The main building is a drawn keep silhouette: sloped roof with a moonlit rim edge, plank
+  - The town center is a drawn silhouette (since replaced by the thatched village square the game bakes): sloped roof with a moonlit rim edge, plank
     seam lines, two flanking torch sconces, a dark doorway with a warm lit-interior color and
     a dim warm spill halo on the stone around it, and a weathered/cracked stone foundation —
     not a rounded blob with a health bar floating over it (the HP bar stays in the top HUD,
@@ -174,10 +174,10 @@
   }
   #wave-timer{ font-size:10px; color:var(--ink-dim); font-weight:400; }
 
-  #main-building-hp{
+  #town-center-hp{
     display:flex; flex-direction:column; align-items:flex-end; gap:3px; min-width:170px;
   }
-  #main-building-hp .label{ font-size:9px; color:var(--ink-dim); letter-spacing:0.8px; }
+  #town-center-hp .label{ font-size:9px; color:var(--ink-dim); letter-spacing:0.8px; }
   #hp-bar-outer{
     width:170px; height:12px;
     background:var(--hp-bg);
@@ -273,8 +273,8 @@
       <div id="wave-timer">next surge: 0:42</div>
     </div>
 
-    <div id="main-building-hp">
-      <div class="label">MAIN BUILDING</div>
+    <div id="town-center-hp">
+      <div class="label">TOWN CENTER</div>
       <div id="hp-bar-outer"><div id="hp-bar-inner"></div></div>
       <div id="hp-text">64 / 100</div>
     </div>
@@ -567,7 +567,7 @@ function drawSprite(ctx, rows, palette, ox, oy, scale){
     place(wallRows, wallPalette, c, r, -10, -26, 2);
   }
 
-  // --- Main building: keep silhouette, sloped roof, sconces, lit doorway, weathered base ---
+  // --- Town center: keep silhouette, sloped roof, sconces, lit doorway, weathered base ---
   {
     const {cx,cy} = tileCenter(buildingTile[0], buildingTile[1]);
     ringGlow(ctx, cx, cy-24, 30, ['#ffd9a0','#f29a5c','#c96a42','#8a4530']);

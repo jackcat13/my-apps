@@ -1,4 +1,4 @@
-"""The villager: a hooded survivor who gathers wood, stone, ore and food for the Main building.
+"""The villager: a hooded survivor who gathers wood, stone, ore and food for the Town center.
 
 About 1.75 m tall, in a hood and mantle over a short tunic, a pick in the right hand. Modelled
 facing +X with its origin on the ground between the feet; every clip is in place (the game moves
@@ -163,7 +163,7 @@ def pick() -> mesh.Body:
 
 
 def sack() -> mesh.Body:
-    """The load, hugged to the chest on the way back to the Main building."""
+    """The load, hugged to the chest on the way back to the Town center."""
     b = mesh.Body()
     b.ellipsoid((0.25, 0, 1.12), (0.14, 0.17, 0.15), material=SACK, weights={"spine2": 1.0}, segments=10, rings=7)
     b.tube(

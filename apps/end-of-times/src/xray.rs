@@ -1,5 +1,5 @@
 //! Shows units through whatever stands in front of them. A villager or grunt that walks behind a
-//! tree, an ore heap or the Main building would otherwise vanish; while most of it is hidden, a
+//! tree, an ore heap or the Town center would otherwise vanish; while most of it is hidden, a
 //! silhouette of it draws over everything: villagers in ember, grunts in essence (their eyes'
 //! colour), so friend and foe still read apart.
 //!
@@ -25,7 +25,7 @@ use crate::economy::{ResourceNode, Villager};
 use crate::iso::{GroundPosition, to_ground};
 use crate::nav::{MAP_CELLS, cell_of};
 use crate::palette::{EMBER4, ESSENCE3};
-use crate::run::{Enemy, Fallen, MainBuilding};
+use crate::run::{Enemy, Fallen, TownCenter};
 
 /// Where silhouettes draw: above every sprite on the ground (`iso::depth` keeps those within a
 /// few units of 0) and below the HUD's markers (`hud::MARKER_Z`).
@@ -362,7 +362,7 @@ fn show_ghosts(
     cells: Res<NodeCells>,
     units: Query<UnitData, Without<Ghost>>,
     nodes: Query<SpriteData, (With<ResourceNode>, Without<Ghost>)>,
-    buildings: Query<SpriteData, (With<MainBuilding>, Without<Ghost>)>,
+    buildings: Query<SpriteData, (With<TownCenter>, Without<Ghost>)>,
     mut ghosts: Query<GhostData, With<Ghost>>,
 ) {
     let walls: Vec<Drawn> = buildings
@@ -426,7 +426,7 @@ mod tests {
     use crate::economy::Villager;
     use crate::iso::{to_ground, to_screen};
     use crate::nav::cell_of;
-    use crate::run::MainBuilding;
+    use crate::run::TownCenter;
 
     /// A `width`×`height` image, solid where `solid(x, y)`, clear elsewhere.
     fn image(width: u32, height: u32, solid: impl Fn(u32, u32) -> bool) -> Image {
@@ -558,7 +558,7 @@ mod tests {
             (wall, body)
         };
         app.world_mut().spawn((
-            MainBuilding,
+            TownCenter,
             Sprite::from_image(wall),
             Anchor::BOTTOM_CENTER,
             Transform::default(),

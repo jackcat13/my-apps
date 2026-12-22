@@ -2,7 +2,7 @@
 //! seed. Woods follow Perlin noise, so they come in natural-looking blobs and belts with clearings
 //! between them; ore veins are small ragged patches dotted about, the rarer ores further out.
 //!
-//! Around the Main building there is always a clearing to build in, with a woodline and a stone
+//! Around the Town center there is always a clearing to build in, with a woodline and a stone
 //! patch close by, so every run can start gathering at once whatever the seed.
 //!
 //! Pure: [`generate`] returns where things go, and `economy.rs` spawns them. The noise and the
@@ -15,7 +15,7 @@ use bevy::prelude::*;
 use crate::economy::ResourceKind;
 use crate::nav::{MAP_CELLS, MAP_HALF_M};
 
-/// Nothing grows or is found this close to the Main building's centre, in metres.
+/// Nothing grows or is found this close to the Town center's centre, in metres.
 pub(crate) const CLEARING_M: f32 = 11.0;
 /// The starting woodline's middle, in metres from the building, and how far it spreads.
 const WOODLINE_DISTANCE_M: f32 = 17.0;

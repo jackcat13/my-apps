@@ -10,9 +10,9 @@ the repo's first app of kind `game`; the engine decision made here (Bevy) is int
 `docs/stack.md`'s "Game" row and a new `docs/stacks/game.md`.
 
 A layout/palette reference mockup went through three rounds at
-[`design-visual.html`](design-visual.html): an isometric scene (main building, palisade
+[`design-visual.html`](design-visual.html): an isometric scene (town center, palisade
 wall, converging monsters, a defender, Timber/Stone resource nodes) with a dark HUD showing the
-Dark essence/Timber-Stone counters, main-building health, a wave counter with a boss-checkpoint
+Dark essence/Timber-Stone counters, town-center health, a wave counter with a boss-checkpoint
 pip, a surge timer, and a build menu reflecting the MVP slice (one unlocked building, locked
 tech-tree slots for the full RTS-lite economy still to come). Its composition, palette, and HUD
 layout are good references; its sprite/creature art is placeholder-quality, hand-coded in
@@ -80,14 +80,14 @@ this game's own look.
 
 ## Terms
 
-- **Run** — one in-game survival session, from start until the main building falls or the
+- **Run** — one in-game survival session, from start until the town center falls or the
   player stops; ends into whatever meta-progression carries forward.
   Avoid: "level", "game".
 - **Wave** — a scripted, escalating group of enemies that attacks the base during a run.
   Avoid: "horde", "stage".
-- **Main building** — the player's single core structure; a run ends the moment it is
+- **Town center** — the player's single core structure; a run ends the moment it is
   destroyed. Enemies default to pathing toward it and only attack whatever blocks their path.
-  Avoid: "town hall", "keep", "base".
+  Avoid: "main building" (its earlier name), "town hall", "keep", "base".
 - **Dark essence** — the resource harvested from fallen monsters; fuels upgrades and the tech
   tree. Paired with Timber/Stone, gathered materials used for building.
   Avoid: "Ichor", "mana".
@@ -188,7 +188,7 @@ user described for run length (short early, longer once meta-progression is inve
 than a hard-phased rhythm would. Its weakest axis is risk: tuning the ramp-and-dip curve so
 early runs feel fair and late runs stay tense is ongoing balance work.
 
-### Does a run ever end in something other than the main building falling?
+### Does a run ever end in something other than the town center falling?
 
 **Decision: C — Boss checkpoints.** Periodic boss waves bank extra meta-currency immediately,
 even if the player dies shortly after.
@@ -200,7 +200,7 @@ even if the player dies shortly after.
 | C. Boss checkpoints bank currency immediately | good | mixed | mixed | poor |
 
 The recommendation had been A (simplest, keeps scope smallest); the user chose C instead. This
-means every run still ends in eventual defeat (per the main-building rule above), but boss
+means every run still ends in eventual defeat (per the town-center rule above), but boss
 waves act as mid-run safety nets for the meta-currency payout — the highest-cost option of the
 three, since it needs boss encounter design and a currency-banking mechanic beyond simple
 end-of-run scoring.
@@ -231,7 +231,7 @@ save data and a small upgrade screen before anything is playable at all.
   stylistically inspired by (not copied from) an 8-bit isometric dungeon scene and *Inmost*'s
   pixel art, supplied by the user as references.
 - **Enemy behavior (Q8):** Simple rule, not a scripted AI tree: by default, enemies path
-  straight toward the main building; anything blocking that path gets attacked and destroyed
+  straight toward the town center; anything blocking that path gets attacked and destroyed
   first.
 - **Run length / pacing (Q9):** Not a fixed duration. Early runs (before meta-progression is
   built up) are short — a few minutes — because the base and units aren't strong enough to
@@ -241,10 +241,10 @@ save data and a small upgrade screen before anything is playable at all.
   and used to fuel upgrades/the tech tree, and **Timber/Stone**, gathered materials used for
   building — deliberately tying combat (killing monsters) directly into the economy loop.
 - **Gathering slice (later request):** the building materials became Food, Wood, Stone, Coal,
-  Copper, Iron and Gold. A run starts with three villagers by the Main building and 200 food /
+  Copper, Iron and Gold. A run starts with three villagers by the Town center and 200 food /
   150 wood. Villagers are controlled AoE2-style with the mouse, carry 10 at a time back to the
-  Main building, and path round solid trees, ore heaps and farms (A*); grunts ignore villagers.
-  Trees and ores run out; farms (60 wood) never do. The Main building trains villagers (50 food,
+  Town center, and path round solid trees, ore heaps and farms (A*); grunts ignore villagers.
+  Trees and ores run out; farms (60 wood) never do. The Town center trains villagers (50 food,
   20 s). The map is generated per run from a logged seed with Perlin noise.
 - **Crowds (later request):** grunts no longer fall when they strike: they stand at the wall and
   hit it once a second for good. Units have round bodies and never stand in one another; walkers
@@ -282,6 +282,10 @@ None — every question raised in this interview was answered.
 
 ## Open threads
 
+- **Ages (idea, not decided):** the Town center is drawn as a deliberately primitive village
+  square (thatch, daub, timber, a campfire) so the skill tree can later unlock more advanced
+  technology, probably through Age-of-Empires-like ages that change how it looks. What the ages
+  are, how they are reached and what each one unlocks is still open.
 - Resource-economy specifics beyond the two named resources (e.g. exact gather rates, tech
   tree contents, specific building/unit roster) were not explored in this interview and are
   left to the detailed design pass once the MVP slice (Q12) is underway.

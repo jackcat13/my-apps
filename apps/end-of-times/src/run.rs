@@ -1,13 +1,13 @@
-//! The in-run gameplay slice: one main building under siege from a continuous, escalating
+//! The in-run gameplay slice: one town center under siege from a continuous, escalating
 //! spawn of one enemy type (`apps/end-of-times/docs/design.md`'s MVP slice: "one resource, one
 //! building type, one enemy type — but with the persistent meta-currency from the start"). A
-//! run always ends when the main building's health reaches zero; essence earned from kills
+//! run always ends when the town center's health reaches zero; essence earned from kills
 //! along the way is persisted the moment that happens, so it carries into the next run even
 //! if the process exits right after.
 //!
 //! Villagers gather around the building (`economy.rs`) and can be sent to fight grunts, which
 //! takes a grunt's [`Health`] down a point a blow; one brought to nothing falls, banking its
-//! essence. Grunts ignore villagers and never hit back. The main building itself has no attack:
+//! essence. Grunts ignore villagers and never hit back. The town center itself has no attack:
 //! it is a passive target. A grunt that reaches it stands at the wall and strikes it once a
 //! second, each blow costing the building health, until villagers bring it down: striking costs
 //! the grunt nothing. Defensive capabilities (walls, turrets, garrisoned units) are future
@@ -40,10 +40,10 @@ pub enum AppState {
 }
 
 pub(crate) const BUILDING_MAX_HEALTH: f32 = 200.0;
-/// Half the width of the Main building's square base, in metres: the plinth's
-/// `FOOTPRINT_HALF` in `tools/art-rig/eot/assets/main_building.py`. Its sides run along the
+/// Half the width of the Town center's square base, in metres: the platform's
+/// `FOOTPRINT_HALF` in `tools/art-rig/eot/assets/town_center.py`. Its sides run along the
 /// model's X/Y axes, diagonally across the screen (see [`iso::square_distance`]).
-pub(crate) const BUILDING_FOOTPRINT_HALF_M: f32 = 2.15;
+pub(crate) const BUILDING_FOOTPRINT_HALF_M: f32 = 2.9;
 /// The building stands at the ground origin, so [`iso::depth`] would put it level with an enemy
 /// right beside its left or right corner. Sitting a hair further back lets that enemy win the tie.
 const BUILDING_Z: f32 = -0.0005;
@@ -57,7 +57,7 @@ const ENEMY_BODY_RADIUS_M: f32 = 0.35;
 /// so moving at this pace keeps its feet from sliding on the ground.
 const ENEMY_WALK_SPEED_M: f32 = 2.0 * 0.27 / (0.55 * 0.8);
 /// How far in front of its feet a striking grunt's claws land, in metres: enough for the attack
-/// clip's lunge to meet the wall above the plinth.
+/// clip's lunge to meet what stands on the platform.
 const ENEMY_REACH_M: f32 = 0.4;
 /// A grunt stops and strikes once its [`iso::square_distance`] from the building's centre is down
 /// to this.
@@ -104,7 +104,7 @@ const SPAWN_RAMP_PER_SECOND: Duration = Duration::from_millis(30);
 /// `menu.rs` uses for its ambient star/ember placement.
 const SCATTER_STEP: f32 = 0.618_034;
 
-/// Health of the main building, enemies and villagers: what is left of it, out of `max`. Trees,
+/// Health of the town center, enemies and villagers: what is left of it, out of `max`. Trees,
 /// ore nodes and farms read theirs off what they hold or how far they are built
 /// (`ResourceNode::health`, `Farm::health`). `pub(crate)` so `health_bar.rs` can draw it over the
 /// damaged and `control.rs` can show it exactly for what is selected.
@@ -138,7 +138,7 @@ impl Health {
 /// Marks the player's single core structure, standing at the ground origin; the run ends the
 /// moment its [`Health`] reaches zero. `pub(crate)` so `world.rs` can dress it in its art.
 #[derive(Component, Debug)]
-pub(crate) struct MainBuilding;
+pub(crate) struct TownCenter;
 
 /// Marks a grunt still on its feet: walking at the building or striking it. `pub(crate)` so
 /// `world.rs` can dress it in its art and `hud.rs` can point at the closest one.
@@ -267,15 +267,15 @@ fn reset_run(mut essence: ResMut<RunEssence>, mut spawn_timer: ResMut<EnemySpawn
     *spawn_timer = EnemySpawnTimer::default();
 }
 
-/// The Main building where it always stands, with no gameplay attached. `pub(crate)` so the main
-/// menu's scene (`menu.rs`) can show the same keep the run defends.
-pub(crate) fn main_building() -> impl Bundle {
-    (MainBuilding, Transform::from_xyz(0.0, 0.0, BUILDING_Z))
+/// The Town center where it always stands, with no gameplay attached. `pub(crate)` so the main
+/// menu's scene (`menu.rs`) can show the same one the run defends.
+pub(crate) fn town_center() -> impl Bundle {
+    (TownCenter, Transform::from_xyz(0.0, 0.0, BUILDING_Z))
 }
 
 fn spawn_building(mut commands: Commands) {
     commands.spawn((
-        main_building(),
+        town_center(),
         Health::full(BUILDING_MAX_HEALTH),
         DespawnOnExit(AppState::InRun),
     ));
@@ -457,8 +457,8 @@ fn start_strikes(
 )]
 fn land_strikes(
     time: Res<Time>,
-    mut strikers: Query<(&mut Striking, &Health), Without<MainBuilding>>,
-    mut building: Query<&mut Health, With<MainBuilding>>,
+    mut strikers: Query<(&mut Striking, &Health), Without<TownCenter>>,
+    mut building: Query<&mut Health, With<TownCenter>>,
 ) {
     let Ok(mut health) = building.single_mut() else {
         return;
@@ -493,7 +493,7 @@ fn clear_fallen(time: Res<Time>, mut commands: Commands, mut fallen: Query<(Enti
 )]
 fn end_run_if_building_destroyed(
     mut commands: Commands,
-    building: Query<(Entity, &Health), With<MainBuilding>>,
+    building: Query<(Entity, &Health), With<TownCenter>>,
     mut game_save: ResMut<GameSave>,
     run_essence: Res<RunEssence>,
     mut next_state: ResMut<NextState<AppState>>,
@@ -526,8 +526,8 @@ mod tests {
     use super::{
         AppState, BUILDING_MAX_HEALTH, ENEMY_BODY_RADIUS_M, ENEMY_MAX_HEALTH, ENEMY_SPAWN_RADIUS,
         ENEMY_STRIKE_DAMAGE, ENEMY_STRIKE_INTERVAL, ENEMY_STRIKE_RANGE_M, ENEMY_STRIKE_TIME,
-        ENEMY_WALK_SPEED_M, Enemy, FALLEN_LIFETIME, Fallen, GameSave, Health, MainBuilding,
-        RunEssence, RunPlugin, Striking, grunt,
+        ENEMY_WALK_SPEED_M, Enemy, FALLEN_LIFETIME, Fallen, GameSave, Health, RunEssence,
+        RunPlugin, Striking, TownCenter, grunt,
     };
     use crate::economy::Terrain;
     use crate::iso::{GroundPosition, square_distance, to_screen};
@@ -557,10 +557,10 @@ mod tests {
     fn building_health(app: &mut App) -> f32 {
         let mut buildings = app
             .world_mut()
-            .query_filtered::<&Health, With<MainBuilding>>();
+            .query_filtered::<&Health, With<TownCenter>>();
         buildings
             .single(app.world())
-            .expect("the main building is still standing")
+            .expect("the town center is still standing")
             .current
     }
 
@@ -597,7 +597,7 @@ mod tests {
     }
 
     #[test]
-    fn entering_the_run_state_spawns_the_main_building_at_full_health() {
+    fn entering_the_run_state_spawns_the_town_center_at_full_health() {
         let mut app = test_app();
         app.insert_state(AppState::InRun);
         app.update();
@@ -612,16 +612,14 @@ mod tests {
         app.update();
 
         let building = {
-            let mut buildings = app
-                .world_mut()
-                .query_filtered::<Entity, With<MainBuilding>>();
+            let mut buildings = app.world_mut().query_filtered::<Entity, With<TownCenter>>();
             buildings
                 .single(app.world())
                 .expect("spawn_building runs on entering InRun")
         };
         app.world_mut()
             .get_mut::<Health>(building)
-            .expect("the main building has a Health component")
+            .expect("the town center has a Health component")
             .current = 0.0;
         app.insert_resource({
             let mut save = app.world().resource::<GameSave>().0;

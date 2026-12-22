@@ -1,11 +1,11 @@
 //! Gathering and spending: villagers, what they gather, and the stock it goes into.
 //!
-//! A run starts with three villagers beside the Main building and a map strewn with trees and ore
+//! A run starts with three villagers beside the Town center and a map strewn with trees and ore
 //! nodes (`map.rs`). A villager sent to a tree or an ore node walks up to it, gathers until it
-//! carries [`CARRY_CAPACITY`], walks the load back to the Main building and drops it into the
+//! carries [`CARRY_CAPACITY`], walks the load back to the Town center and drops it into the
 //! [`Stock`], then goes back for more. A tree or node that runs out disappears, and its villager
 //! moves on to the nearest one of the same kind. Farms are built by villagers for wood and give
-//! food for ever, one farmer at a time. The Main building trains more villagers for food.
+//! food for ever, one farmer at a time. The Town center trains more villagers for food.
 //!
 //! Villagers also fight: one sent at a grunt chases it and, once in reach, hits it for
 //! [`VILLAGER_HIT_DAMAGE`] a swing. When its grunt falls (`run.rs`), it takes on the nearest other
@@ -102,7 +102,7 @@ pub(crate) type Cost = [(ResourceKind, u32)];
 
 pub(crate) const VILLAGER_COST: [(ResourceKind, u32); 1] = [(ResourceKind::Food, 50)];
 pub(crate) const FARM_COST: [(ResourceKind, u32); 1] = [(ResourceKind::Wood, 60)];
-/// How much a villager carries back to the Main building at a time.
+/// How much a villager carries back to the Town center at a time.
 pub(crate) const CARRY_CAPACITY: u32 = 10;
 pub(crate) const TRAIN_TIME: Duration = Duration::from_secs(20);
 /// Most villagers waiting to be trained at once.
@@ -124,7 +124,7 @@ const FARM_KEEPOUT_M: f32 = BUILDING_FOOTPRINT_HALF_M + 3.0;
 /// this pace its feet don't slide.
 pub(crate) const VILLAGER_WALK_SPEED_M: f32 = 2.0 * 0.6 / 0.8;
 const STARTING_VILLAGERS: usize = 3;
-/// Where new villagers step out: in front of the building's door, toward the camera.
+/// Where new villagers step out: in front of the building's open square, toward the camera.
 const MUSTER_POINT: Vec2 = Vec2::new(0.0, 4.5);
 /// How far from a spent tree or node a villager looks for another of the same kind, in metres.
 const RETARGET_REACH_M: f32 = 12.0;
@@ -140,7 +140,7 @@ pub(crate) const VILLAGER_HIT_DAMAGE: f32 = 1.0;
 /// checked by a `world.rs` test), which it plays as it fights.
 pub(crate) const VILLAGER_SWING_SECS: f32 = 6.0 / 9.0;
 /// How close a villager must stand to a grunt to hit it, in metres between their feet. Long
-/// enough to reach a grunt striking the Main building from the nearest free cell: the grunt
+/// enough to reach a grunt striking the Town center from the nearest free cell: the grunt
 /// stands over the cells the walls block (`run.rs`), up to about 1.1 m from that cell's centre.
 const VILLAGER_REACH_M: f32 = 1.5;
 /// Grunts never stop for villagers, so a fighter in reach keeps pace with its grunt while it
@@ -254,7 +254,7 @@ impl Farm {
     }
 }
 
-/// What a villager carries back to the Main building.
+/// What a villager carries back to the Town center.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Load {
     pub(crate) kind: ResourceKind,
@@ -268,7 +268,7 @@ pub(crate) enum Leg {
     Out,
     /// Gathering, standing beside it.
     Work,
-    /// Carrying a load back to the Main building.
+    /// Carrying a load back to the Town center.
     Back,
 }
 
@@ -388,7 +388,7 @@ pub(crate) struct Order {
     pub(crate) target: Target,
 }
 
-/// Queues a villager at the Main building, if the stock can pay for it.
+/// Queues a villager at the Town center, if the stock can pay for it.
 #[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct TrainVillager;
 
@@ -400,7 +400,7 @@ pub(crate) struct PlaceFarm {
     pub(crate) builders: Vec<Entity>,
 }
 
-/// Villagers paid for and waiting to be trained at the Main building, the first one in progress.
+/// Villagers paid for and waiting to be trained at the Town center, the first one in progress.
 #[derive(Resource, Debug)]
 pub(crate) struct Training {
     pub(crate) queued: u32,
@@ -494,7 +494,7 @@ fn fresh_seed() -> u64 {
     SplitMix64::new(now).next_u64()
 }
 
-/// Clears the map down to the Main building, then scatters this run's trees and ore over it.
+/// Clears the map down to the Town center, then scatters this run's trees and ore over it.
 #[expect(
     clippy::needless_pass_by_value,
     reason = "Res<T> is a Bevy SystemParam; systems take it by value, not by reference"

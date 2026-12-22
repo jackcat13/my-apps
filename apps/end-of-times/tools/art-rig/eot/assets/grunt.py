@@ -1,4 +1,4 @@
-"""The grunt: the basic monster that walks at the Main building and claws it.
+"""The grunt: the basic monster that walks at the Town center and claws it.
 
 A hunched digitigrade predator about 1.35 m tall: long skull swept back into a crest, glowing
 essence eyes, a ridge of dorsal spines, long clawed arms and a heavy tail. Modelled facing +X with

@@ -26,8 +26,8 @@ blender -b --factory-startup -P apps/end-of-times/tools/art-rig/bake.py -- all
 blender -b --factory-startup -P apps/end-of-times/tools/art-rig/bake.py -- grunt --save-blend
 ```
 
-- The asset is one of `ground`, `main_building`, `grunt`, or `all`. `all` bakes them in that
-  order. Bake `ground` before `main_building`: the building checks that its ground layer lines up
+- The asset is one of `ground`, `town_center`, `grunt`, or `all`. `all` bakes them in that
+  order. Bake `ground` before `town_center`: the building checks that its ground layer lines up
   with the baked tile, and skips the check (with a note) when the tile is missing.
 - `--factory-startup` keeps the user's Blender preferences and add-ons out of the bake.
 - `--save-blend` also saves the generated scene (meshes, armature, one Action per clip) to
@@ -39,7 +39,7 @@ Outputs (committed):
 | Asset | Writes under `apps/end-of-times/assets/images/` |
 |---|---|
 | `ground` | `world/ground.png` |
-| `main_building` | `world/main_building.png`, `world/main_building_ground.png`, `world/main_building.ron`, `world/torch_flame.png`, `world/torch_flame.atlas.ron` |
+| `town_center` | `world/town_center.png`, `world/town_center_ground.png`, `world/town_center.ron`, `world/torch_flame.png`, `world/torch_flame.atlas.ron` |
 | `grunt` | `units/grunt.png`, `units/grunt.atlas.ron` |
 
 Each bake also writes an enlarged contact sheet to `.cache/preview/<asset>.png`. **Look at it
@@ -64,7 +64,7 @@ eot/
   sheet.py           SheetSpec, 8-direction sheet bake, ground-penetration check, manifests, previews
   assets/
     ground.py        seamless 1024×512 ground tile (periodic on a 45°-turned lattice)
-    main_building.py the Main building, its ground layer and the torch flame
+    town_center.py the Town center, its ground layer and the torch flame
     grunt.py         the grunt: model, rig and clips (idle, walk, attack, death)
 ```
 

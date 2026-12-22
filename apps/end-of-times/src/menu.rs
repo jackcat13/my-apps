@@ -1,9 +1,9 @@
-//! Main menu: a live night scene built from the game's own baked art (the keep with its torches
-//! burning, grunts idling at the edge of the firelight), framed at a whole-number zoom, with the
+//! Main menu: a live night scene built from the game's own baked art (the town center with its
+//! fires burning, grunts idling at the edge of the firelight), framed at a whole-number zoom, with the
 //! menu column standing in the darkness on its left.
 //!
 //! The scene is the run's world, not a picture of it: this module spawns the same markers the run
-//! does ([`main_building`], and [`Lurker`]s for the grunts) and `world.rs` dresses them in their
+//! does ([`town_center`], and [`Lurker`]s for the grunts) and `world.rs` dresses them in their
 //! sprites. Only where they stand and how the camera frames them is decided here.
 //!
 //! Pixel grid: the scene is drawn at [`MenuView::zoom`] screen pixels per art pixel. The column is
@@ -24,7 +24,7 @@ use crate::palette::{
     EARTH0, EARTH1, EMBER0, EMBER1, EMBER2, EMBER4, ESSENCE3, PURPLE0, PURPLE1, PURPLE2, PURPLE3,
     PURPLE5, PURPLE6, VOID, VOID2,
 };
-use crate::run::{AppState, GameSave, main_building};
+use crate::run::{AppState, GameSave, town_center};
 
 pub(crate) const PIXEL_FONT: &str = "fonts/PressStart2P-Regular.ttf";
 const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
@@ -66,14 +66,14 @@ pub(crate) const BUTTON_PADDING: f32 = 6.0 * UI_PX;
 /// sheet.
 pub(crate) const TORCH_ICON_SIZE: Vec2 = Vec2::new(6.0 * UI_PX, 14.0 * UI_PX);
 
-/// How much of the scene, in art pixels, the zoom keeps on screen at least: the keep, its
+/// How much of the scene, in art pixels, the zoom keeps on screen at least: the town center, its
 /// torchlight and the grunts around it.
 const SCENE_HEIGHT_PX: f32 = 360.0;
-/// How far below the middle of the screen the keep stands, in art pixels, so its roof clears the
-/// top of the window and its light pool sits in the middle.
-const KEEP_DROP_PX: f32 = 50.0;
-/// Where the menu's grunts wait, in metres from the keep's centre (`x` = `u`, `y` = `v`): just
-/// past the torches' light, spread round the keep so some stand on either side and in front, and
+/// How far below the middle of the screen the town center stands, in art pixels, so its roof
+/// clears the top of the window and its light pool sits in the middle.
+const TOWN_CENTER_DROP_PX: f32 = 50.0;
+/// Where the menu's grunts wait, in metres from the town center's centre (`x` = `u`, `y` = `v`):
+/// just past the torches' light, spread round it so some stand on either side and in front, and
 /// clear of the column at any landscape window size (a test checks the common ones).
 const LURKERS: [Vec2; 6] = [
     Vec2::new(-4.8, 4.6),
@@ -84,7 +84,7 @@ const LURKERS: [Vec2; 6] = [
     Vec2::new(-4.4, -4.6),
 ];
 
-/// A grunt waiting at the edge of the menu scene's firelight, watching the keep. Not an
+/// A grunt waiting at the edge of the menu scene's firelight, watching the town center. Not an
 /// [`crate::run::Enemy`]: nothing moves it, and `world.rs` dresses it in the idle clip.
 #[derive(Component, Debug)]
 pub(crate) struct Lurker;
@@ -218,8 +218,8 @@ struct MenuView {
     /// The column's [`UiScale`]: it matches its pixels to the scene's from 3× zoom up, and never
     /// shrinks the column below the size it is laid out at.
     ui_scale: f32,
-    /// Where the camera looks, in whole art pixels: the keep in the middle of the room the
-    /// column leaves, [`KEEP_DROP_PX`] below the middle of the window.
+    /// Where the camera looks, in whole art pixels: the town center in the middle of the room the
+    /// column leaves, [`TOWN_CENTER_DROP_PX`] below the middle of the window.
     camera: Vec2,
 }
 
@@ -231,7 +231,7 @@ impl MenuView {
         Self {
             zoom,
             ui_scale,
-            camera: Vec2::new(-(column / 2.0 / zoom).round(), KEEP_DROP_PX),
+            camera: Vec2::new(-(column / 2.0 / zoom).round(), TOWN_CENTER_DROP_PX),
         }
     }
 }
@@ -257,9 +257,9 @@ impl Plugin for MenuPlugin {
     }
 }
 
-/// The keep and the grunts round it. The ground is always there (`world.rs`).
+/// The town center and the grunts round it. The ground is always there (`world.rs`).
 fn spawn_scene(mut commands: Commands) {
-    commands.spawn((main_building(), DespawnOnExit(AppState::Menu)));
+    commands.spawn((town_center(), DespawnOnExit(AppState::Menu)));
     for ground in LURKERS {
         commands.spawn((
             Lurker,
@@ -550,9 +550,9 @@ mod tests {
 
     use super::{
         BUTTON_BEVEL, BUTTON_GAP, BUTTON_OUTLINE, BUTTON_PADDING, BUTTON_SIZE, ButtonState,
-        ESSENCE_GAP, FOOTER_INSET, KEEP_DROP_PX, LURKERS, MenuAction, MenuView, PANEL_FADE_STEP,
-        PANEL_INSET, PANEL_WIDTH, TEXT_SIZE, TITLE_GAP, TITLE_LINE_HEIGHT, TITLE_SHADOW,
-        TITLE_SIZE, TORCH_ICON_SIZE, UI_PX, column_width,
+        ESSENCE_GAP, FOOTER_INSET, LURKERS, MenuAction, MenuView, PANEL_FADE_STEP, PANEL_INSET,
+        PANEL_WIDTH, TEXT_SIZE, TITLE_GAP, TITLE_LINE_HEIGHT, TITLE_SHADOW, TITLE_SIZE,
+        TORCH_ICON_SIZE, TOWN_CENTER_DROP_PX, UI_PX, column_width,
     };
     use crate::iso::{square_distance, to_screen};
     use crate::run::BUILDING_FOOTPRINT_HALF_M;
@@ -626,26 +626,26 @@ mod tests {
     }
 
     #[test]
-    fn the_keep_stands_in_the_middle_of_the_room_the_column_leaves() {
+    fn the_town_center_stands_in_the_middle_of_the_room_the_column_leaves() {
         for window in WINDOWS {
             let view = MenuView::for_window(window);
             let column = column_width() * view.ui_scale;
-            let keep = on_window(view, window, Vec2::ZERO);
+            let center = on_window(view, window, Vec2::ZERO);
             let room_middle = f32::midpoint(column, window.x);
             assert!(
-                (keep.x - room_middle).abs() <= view.zoom,
-                "{window}: keep at {keep}, room's middle at {room_middle}"
+                (center.x - room_middle).abs() <= view.zoom,
+                "{window}: town center at {center}, room's middle at {room_middle}"
             );
-            assert_eq!(keep.y, window.y / 2.0 + KEEP_DROP_PX * view.zoom);
+            assert_eq!(center.y, window.y / 2.0 + TOWN_CENTER_DROP_PX * view.zoom);
         }
     }
 
     #[test]
-    fn every_lurker_waits_outside_the_keep_in_view_and_clear_of_the_column() {
+    fn every_lurker_waits_outside_the_town_center_in_view_and_clear_of_the_column() {
         for ground in LURKERS {
             assert!(
                 square_distance(ground) > BUILDING_FOOTPRINT_HALF_M + 1.0,
-                "{ground} is against the keep"
+                "{ground} is against the town center"
             );
         }
         for window in WINDOWS {
