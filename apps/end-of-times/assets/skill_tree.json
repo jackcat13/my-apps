@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "currency": "dark_essence",
+  "notes": "",
+  "branches": [
+    {
+      "id": "economy",
+      "name": "Economy",
+      "colour": "#ffaa3b"
+    },
+    {
+      "id": "combat",
+      "name": "Combat",
+      "colour": "#b83d1b"
+    },
+    {
+      "id": "town_center",
+      "name": "Town center",
+      "colour": "#847aa8"
+    }
+  ],
+  "skills": []
+}
