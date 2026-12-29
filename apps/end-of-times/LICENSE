@@ -1,0 +1,112 @@
+End of Times Source-Available License
+Version 1.0
+
+Copyright (c) 2026 jackcat13 (https://github.com/jackcat13). All rights reserved.
+
+Summary (not part of the terms): you may read this code and learn from it. To
+play the game, including a copy you build yourself, you must buy it. You may
+not redistribute it, sell it, or reuse its code or art. This is not an open
+source license.
+
+
+1. Definitions
+
+"Licensor" means the copyright holder named above.
+
+"Material" means everything in the directory that contains this file and its
+subdirectories, in source or built form: code, art, tools, data, text and
+designs. It does not include Third-Party Material (section 6).
+
+"Game" means the End of Times game, in any form, including any program built
+from the Material.
+
+"Purchased Copy" means a copy of the Game that you obtained, for yourself, by
+paying the Licensor or a store or seller authorized by the Licensor, or as a
+gift or key validly issued by one of them. A copy that has been refunded or
+revoked is no longer a Purchased Copy.
+
+
+2. What everyone may do
+
+Free of charge, you may:
+
+  a. view and read the Material, and download a copy for that purpose;
+  b. study it to learn how it works, and use the ideas and techniques you
+     learn in your own work, without copying the Material itself;
+  c. quote short excerpts of the code, with credit to the Licensor and a link
+     to the source, to comment on, teach or discuss it.
+
+
+3. What owners of a Purchased Copy may also do
+
+While you own a Purchased Copy, you may also, for your own personal,
+non-commercial use:
+
+  a. build the Game from the Material and play it;
+  b. modify the Material, and build and play your modified version.
+
+You may not share the resulting builds or modified versions. The Purchased Copy
+itself is governed by the terms it was sold under, not by this license.
+
+
+4. What is not allowed
+
+Except as sections 2 and 3 allow, or with the Licensor's prior written
+permission, you may not:
+
+  a. build, run or play the Game without owning a Purchased Copy;
+  b. distribute, publish, host, sell, rent or sublicense the Material or the
+     Game, whether original or modified;
+  c. use any part of the Material in another game, product or service;
+  d. remove or change copyright or license notices.
+
+This license grants no right to use the name "End of Times", its logos or its
+branding.
+
+
+5. GitHub, legal rights and contributions
+
+This license does not limit the rights that GitHub's Terms of Service give to
+GitHub and its users for content in public repositories, such as viewing and
+forking on GitHub. Forking on GitHub does not grant any further right.
+
+Nor does it limit any right that the law gives you and that cannot be waived by
+agreement, or any exception to copyright such as fair use or quotation.
+
+You may modify the Material, and build and run it for testing, as far as needed
+to prepare a contribution that the Licensor has agreed in writing to consider.
+Contributions are accepted only under a separate written agreement.
+
+
+6. Third-Party Material
+
+Material owned by others stays under its own license, which this license does
+not change or restrict. In particular, the "Press Start 2P" font in
+assets/fonts/ is licensed under the SIL Open Font License 1.1 (see
+assets/fonts/OFL.txt). Software dependencies downloaded during a build are
+licensed by their own authors.
+
+
+7. Termination
+
+If you breach this license, your rights under it end. They are restored if you
+stop the breach and correct it within 30 days of first learning of it, unless
+you have breached this license before. When your rights end, you must delete
+your copies of the Material. Ownership of a Purchased Copy is not affected.
+
+
+8. No warranty and limitation of liability
+
+The Material is provided "as is", without warranty of any kind, express or
+implied, including warranties of merchantability, fitness for a particular
+purpose and non-infringement. To the fullest extent the law allows, the
+Licensor is not liable for any damages arising from the Material or its use.
+
+
+9. General
+
+All rights not expressly granted are reserved. If part of this license cannot
+be enforced, the rest remains in effect. The Licensor may publish later
+versions of the Material under different terms.
+
+To ask for permission, open an issue at https://github.com/jackcat13/my-apps.
