@@ -21,10 +21,11 @@ use bevy::window::PrimaryWindow;
 
 use crate::iso::{GroundPosition, screen_translation};
 use crate::palette::{
-    EARTH0, EARTH1, EMBER0, EMBER1, EMBER2, EMBER4, ESSENCE3, PURPLE0, PURPLE1, PURPLE2, PURPLE3,
-    PURPLE5, PURPLE6, VOID, VOID2,
+    EARTH0, EARTH1, EMBER0, EMBER1, EMBER2, EMBER4, ESSENCE3, PURPLE0, PURPLE1, PURPLE3, PURPLE5,
+    PURPLE6, VOID, VOID2,
 };
 use crate::run::{Age, AppState, GameSave, town_center};
+use crate::settings::SettingsMenu;
 use crate::skills::SkillTree;
 
 pub(crate) const PIXEL_FONT: &str = "fonts/PressStart2P-Regular.ttf";
@@ -119,11 +120,6 @@ impl MenuAction {
             Self::SkillsTree => "SKILLS TREE",
             Self::Settings => "SETTINGS",
         }
-    }
-
-    /// Whether the screen behind it exists yet. The others show as disabled, marked "SOON".
-    fn is_available(self) -> bool {
-        !matches!(self, Self::Settings)
     }
 }
 
@@ -258,7 +254,7 @@ impl Plugin for MenuPlugin {
                 Update,
                 (
                     frame_scene.run_if(in_state(AppState::Menu)),
-                    style_torch_buttons.run_if(not(in_state(AppState::InRun))),
+                    style_torch_buttons,
                 ),
             )
             .add_observer(on_menu_action_activated);
@@ -406,18 +402,7 @@ fn spawn_buttons(panel: &mut ChildSpawnerCommands, font: &Handle<Font>) {
         })
         .with_children(|column| {
             for action in MenuAction::ALL {
-                let available = action.is_available();
-                let mut button = spawn_button(column, font, action.label(), available);
-                button.insert(action);
-                if !available {
-                    button.with_child((
-                        text(font, "SOON", PURPLE2),
-                        Node {
-                            margin: UiRect::left(Val::Auto),
-                            ..default()
-                        },
-                    ));
-                }
+                spawn_button(column, font, action.label()).insert(action);
             }
         });
 }
@@ -427,9 +412,8 @@ pub(crate) fn spawn_button<'a>(
     column: &'a mut ChildSpawnerCommands,
     font: &Handle<Font>,
     label: &str,
-    available: bool,
 ) -> EntityCommands<'a> {
-    let look = ButtonState::of(!available, false, false).look();
+    let look = ButtonState::Idle.look();
     let mut button = column.spawn((
         Button,
         TorchButton,
@@ -447,9 +431,6 @@ pub(crate) fn spawn_button<'a>(
         BackgroundColor(look.fill),
         look.bevel(),
     ));
-    if !available {
-        button.insert(InteractionDisabled);
-    }
     button.with_children(|button| {
         button.spawn((
             TorchIcon,
@@ -538,8 +519,7 @@ fn style_torch_buttons(
     }
 }
 
-/// Routes a menu button activation. Settings is disabled ([`MenuAction::is_available`]) until its
-/// screen exists, so it never gets here.
+/// Routes a menu button activation. The settings open over the menu (`settings.rs`).
 #[expect(
     clippy::needless_pass_by_value,
     reason = "On<E> and ResMut<T> are Bevy SystemParams (observer trigger, state handle); \
@@ -549,6 +529,7 @@ fn on_menu_action_activated(
     event: On<Activate>,
     actions: Query<&MenuAction>,
     mut next_state: ResMut<NextState<AppState>>,
+    mut settings: ResMut<NextState<SettingsMenu>>,
 ) {
     let Ok(action) = actions.get(event.entity) else {
         return;
@@ -562,7 +543,7 @@ fn on_menu_action_activated(
             tracing::info!("menu: skills tree selected");
             next_state.set(AppState::SkillTree);
         }
-        MenuAction::Settings => tracing::info!("menu: settings selected (not yet implemented)"),
+        MenuAction::Settings => settings.set(SettingsMenu::Open),
     }
 }
 
@@ -572,9 +553,9 @@ mod tests {
 
     use super::{
         BUTTON_BEVEL, BUTTON_GAP, BUTTON_OUTLINE, BUTTON_PADDING, BUTTON_SIZE, ButtonState,
-        ESSENCE_GAP, FOOTER_INSET, LURKERS, MenuAction, MenuView, PANEL_FADE_STEP, PANEL_INSET,
-        PANEL_WIDTH, TEXT_SIZE, TITLE_GAP, TITLE_LINE_HEIGHT, TITLE_SHADOW, TITLE_SIZE,
-        TORCH_ICON_SIZE, TOWN_CENTER_DROP_PX, UI_PX, column_width,
+        ESSENCE_GAP, FOOTER_INSET, LURKERS, MenuView, PANEL_FADE_STEP, PANEL_INSET, PANEL_WIDTH,
+        TEXT_SIZE, TITLE_GAP, TITLE_LINE_HEIGHT, TITLE_SHADOW, TITLE_SIZE, TORCH_ICON_SIZE,
+        TOWN_CENTER_DROP_PX, UI_PX, column_width,
     };
     use crate::iso::{square_distance, to_screen};
     use crate::run::BUILDING_FOOTPRINT_HALF_M;
@@ -684,7 +665,7 @@ mod tests {
     }
 
     #[test]
-    fn only_a_button_with_a_screen_behind_it_lights_up() {
+    fn only_a_button_that_can_be_pressed_lights_up() {
         assert_eq!(ButtonState::of(true, true, true), ButtonState::Disabled);
         assert_eq!(ButtonState::of(false, true, true), ButtonState::Pressed);
         assert_eq!(ButtonState::of(false, true, false), ButtonState::Hovered);
@@ -694,11 +675,5 @@ mod tests {
         assert!(ButtonState::Pressed.look().torch);
         assert!(!ButtonState::Idle.look().torch);
         assert!(!ButtonState::Disabled.look().torch);
-
-        let available: Vec<_> = MenuAction::ALL
-            .into_iter()
-            .filter(|action| action.is_available())
-            .collect();
-        assert_eq!(available, [MenuAction::NewRun, MenuAction::SkillsTree]);
     }
 }

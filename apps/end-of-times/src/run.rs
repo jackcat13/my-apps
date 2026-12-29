@@ -51,7 +51,7 @@ const BUILDING_Z: f32 = -0.0005;
 pub(crate) const FALLEN_LIFETIME: Duration = Duration::from_secs(5);
 
 /// Health of the town center, enemies and villagers: what is left of it, out of `max`. Trees,
-/// ore nodes and farms read theirs off what they hold or how far they are built
+/// ore nodes and farms read theirs off what they hold, or how far they are built
 /// (`ResourceNode::health`, `Farm::health`). `pub(crate)` so `health_bar.rs` can draw it over the
 /// damaged and `control.rs` can show it exactly for what is selected.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]

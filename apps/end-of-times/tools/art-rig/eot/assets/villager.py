@@ -2,7 +2,8 @@
 
 About 1.75 m tall, in a hood and mantle over a short tunic, a pick in the right hand. Modelled
 facing +X with its origin on the ground between the feet; every clip is in place (the game moves
-the entity). The carry clip swaps the pick for a sack hugged to the chest.
+the entity). The carry clip swaps the pick for a sack hugged to the chest, and the farm clip for a
+hoe worked with both hands.
 
 The walk is matched to ``VILLAGER_WALK_SPEED_M`` in ``src/economy.rs`` (1.5 m/s): a planted foot
 slides back ``2 * HALF_STRIDE`` metres in ``STANCE * CYCLE`` seconds, so the feet don't skate.
@@ -58,6 +59,10 @@ BONES = [
     *_arm("R", -SHOULDER_Y),
 ]
 SPEC = {b.name: b for b in BONES}
+
+HOE = BoneSpec("hoe", (0.0, 0.0, 1.0), (0.3, 0.0, 1.0), "root")
+"""The hoe goes its own way and the hands follow it, so both can hold it. Its bone starts at the
+butt of the haft."""
 
 CLOTH, TUNIC, SKIN, LEGS, BOOT, WOOD, METAL, SACK = range(8)
 
@@ -158,6 +163,29 @@ def pick() -> mesh.Body:
         weights=rigid,
         segments=6,
         caps=("point", "point"),
+    )
+    return b
+
+
+HOE_LENGTH = 1.3
+HOE_BLADE = 0.17
+
+
+def hoe() -> mesh.Body:
+    """The hoe: a long haft ahead of its bone, the blade square to its far end."""
+    b = mesh.Body()
+    butt = Vector(HOE.head)
+    end = butt + Vector((HOE_LENGTH, 0, 0))
+    rigid = mesh.rigid("hoe")
+    b.tube([butt, end + Vector((0.03, 0, 0))], [0.02, 0.02], material=WOOD, weights=rigid, segments=6)
+    b.tube(
+        [end + Vector((0, 0, 0.03)), end + Vector((0, 0, -0.06)), end + Vector((0, 0, -HOE_BLADE))],
+        [(0.03, 0.03), (0.08, 0.02), (0.1, 0.01)],
+        material=METAL,
+        weights=rigid,
+        segments=8,
+        up=(1.0, 0.0, 0.0),
+        caps=("flat", "flat"),
     )
     return b
 
@@ -334,6 +362,44 @@ def work(i: int) -> Pose:
     return pose
 
 
+# Farm keys: (hips dz, pitch, blade, haft angle), metres and degrees. ``blade`` is where the edge of
+# the hoe is, as (x, z). Lift the hoe, chop it into the soil well ahead, drag the soil back
+# towards the feet.
+FARM = [
+    (-0.05, -8, (0.92, 0.42), -30),
+    (-0.03, -2, (1.12, 1.02), 4),
+    (-0.02, 2, (1.02, 1.46), 28),
+    (-0.05, -8, (1.16, 0.72), -14),
+    (-0.10, -20, (0.98, 0.0), -45),
+    (-0.11, -20, (0.86, 0.0), -48),
+    (-0.10, -16, (0.72, 0.0), -52),
+    (-0.08, -12, (0.64, 0.04), -54),
+]
+
+
+def farm(i: int) -> Pose:
+    dz, pitch_d, (blade_x, blade_z), angle_d = FARM[i]
+    pose = Pose()
+    pitch = math.radians(pitch_d)
+    hip = body(pose, dz, pitch)
+    leg(pose, "L", hip, pitch, Vector((0.18, ANKLE_Z)), 0.0)
+    leg(pose, "R", hip, pitch, Vector((-0.16, ANKLE_Z)), -6.0)
+    pose.rot("spine1", x=pitch * 0.4)
+    pose.rot("spine2", x=pitch * 0.4)
+    pose.rot("neck", x=-pitch * 0.4)
+    pose.rot("head", x=-pitch * 0.4 - math.radians(8))
+    angle = math.radians(angle_d)
+    along = Vector((math.cos(angle), 0.0, math.sin(angle)))
+    down = Vector((math.sin(angle), 0.0, -math.cos(angle)))
+    butt = Vector((blade_x, 0.0, blade_z)) - along * HOE_LENGTH - down * HOE_BLADE
+    pose.move("hoe", butt - Vector(HOE.head))
+    pose.rot("hoe", x=angle)
+    for side, sign, grip in (("R", -1.0, 0.1), ("L", 1.0, 0.42)):
+        elbow = Vector((-0.3, 0.6 * sign, -1.0))
+        rig.reach(pose, BONES, f"upperarm.{side}", f"forearm.{side}", butt + along * grip, elbow, extra=_length(f"hand.{side}"))
+    return pose
+
+
 # Fall keys: hips dx, dz, pitch; spine, arms, head. Struck, it staggers, drops to its knees and
 # goes down on its face.
 FALL = [
@@ -374,26 +440,24 @@ def fall(i: int, clear: float = 0.08) -> Pose:
     return pose
 
 
-def clips(pick_obj: bpy.types.Object, sack_obj: bpy.types.Object) -> list[Clip]:
-    def dropped(frame: int) -> None:
-        """Whatever it held is gone as it falls."""
-        for held in (pick_obj, sack_obj):
-            held.hide_render = frame >= 0
+def clips(pick_obj: bpy.types.Object, sack_obj: bpy.types.Object, hoe_obj: bpy.types.Object) -> list[Clip]:
+    def holding(held: bpy.types.Object | None):
+        """What it has in its hands: nothing as it falls. At rest it holds the pick."""
 
-    def holding(load: bool):
         def effect(frame: int) -> None:
-            loaded = load and frame >= 0
-            sack_obj.hide_render = not loaded
-            pick_obj.hide_render = loaded
+            shown = held if frame >= 0 else pick_obj
+            for thing in (pick_obj, sack_obj, hoe_obj):
+                thing.hide_render = thing is not shown
 
         return effect
 
     return [
-        Clip("idle", 6, 6.0, True, idle, effects=holding(False)),
-        Clip("walk", WALK_FRAMES, WALK_FRAMES / CYCLE, True, walk, effects=holding(False)),
-        Clip("work", 6, 9.0, True, work, effects=holding(False)),
-        Clip("carry", WALK_FRAMES, WALK_FRAMES / CYCLE, True, carry, effects=holding(True)),
-        Clip("death", len(FALL), 10.0, False, fall, effects=dropped),
+        Clip("idle", 6, 6.0, True, idle, effects=holding(pick_obj)),
+        Clip("walk", WALK_FRAMES, WALK_FRAMES / CYCLE, True, walk, effects=holding(pick_obj)),
+        Clip("work", 6, 9.0, True, work, effects=holding(pick_obj)),
+        Clip("carry", WALK_FRAMES, WALK_FRAMES / CYCLE, True, carry, effects=holding(sack_obj)),
+        Clip("farm", len(FARM), 8.0, True, farm, effects=holding(hoe_obj)),
+        Clip("death", len(FALL), 10.0, False, fall, effects=holding(None)),
     ]
 
 
@@ -409,18 +473,24 @@ def build() -> tuple[bpy.types.Scene, bpy.types.Object, list[Clip], dict[str, bp
     sc = scene.reset()
     scene.moonlight(sc, contact_shadow=True)
     mats = materials()
-    armature = rig.build_armature("villager_rig", BONES)
-    parts = [model().build(NAME, mats), pick().build("villager_pick", mats), sack().build("villager_sack", mats)]
+    armature = rig.build_armature("villager_rig", [*BONES, HOE])
+    parts = [
+        model().build(NAME, mats),
+        pick().build("villager_pick", mats),
+        hoe().build("villager_hoe", mats),
+        sack().build("villager_sack", mats),
+    ]
     for part in parts:
         mesh.bind(part, armature)
     parts[2].hide_render = True
+    parts[3].hide_render = True
     ground = bpy.data.meshes.new("catcher")
     ground.from_pydata([(-8, -8, 0), (8, -8, 0), (8, 8, 0), (-8, 8, 0)], [], [(0, 1, 2, 3)])
     ground_obj = bpy.data.objects.new("ShadowCatcher", ground)
     ground_obj.data.materials.append(toon.shadow_catcher("catcher", "warm", render.MARK_LIT, render.MARK_SHADOW))
     ground_obj.visible_shadow = False
     sc.collection.objects.link(ground_obj)
-    all_clips = clips(parts[1], parts[2])
+    all_clips = clips(parts[1], parts[3], parts[2])
     actions = {clip.name: rig.bake_clip(armature, clip) for clip in all_clips}
     return sc, armature, all_clips, actions, parts
 
@@ -430,6 +500,6 @@ def bake(app_dir: Path, cache: Path, save_blend: bool) -> None:
     if save_blend:
         cache.mkdir(parents=True, exist_ok=True)
         bpy.ops.wm.save_as_mainfile(filepath=str(cache / f"{NAME}.blend"), check_existing=False)
-    atlas, manifest = sheet.bake(sc, armature, armature, all_clips, actions, SHEET, meshes=parts[:2])
+    atlas, manifest = sheet.bake(sc, armature, armature, all_clips, actions, SHEET, meshes=parts[:3])
     sheet.write(atlas, manifest, app_dir / OUTPUT, NAME)
     sheet.preview(atlas, manifest, cache / "preview" / f"{NAME}.png")

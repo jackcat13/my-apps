@@ -27,8 +27,8 @@ blender -b --factory-startup -P apps/end-of-times/tools/art-rig/bake.py -- grunt
 ```
 
 - The asset is `all` or one of `ground`, `town_center`, `town_center_middle_age`, `grunt`, `brute`,
-  `scavenger`, `villager`, `fighter`, `trees`, `ores`, `farm`, `camps`, `barracks`, `palisade`.
-  `all` bakes them in that order. Bake `ground` before either Town center: the building checks that its ground layer lines up
+  `scavenger`, `villager`, `fighter`, `trees`, `ores`, `farm`, `camps`, `barracks`, `palisade`,
+  `cursors`. `all` bakes them in that order. Bake `ground` before either Town center: the building checks that its ground layer lines up
   with the baked tile, and skips the check (with a note) when the tile is missing.
 - `--factory-startup` keeps the user's Blender preferences and add-ons out of the bake.
 - `--save-blend` also saves the generated scene (meshes, armature, one Action per clip) to
@@ -44,6 +44,7 @@ Outputs (committed):
 | `town_center_middle_age` | `world/town_center_middle_age.png`, `world/town_center_middle_age_ground.png`, `world/town_center_middle_age.ron` |
 | `grunt`, `brute`, `scavenger`, `villager`, `fighter` | `units/<asset>.png`, `units/<asset>.atlas.ron` |
 | `trees`, `ores`, `farm`, `camps`, `barracks`, `palisade` | `world/<asset>.png`, `world/<asset>.atlas.ron` |
+| `cursors` | `ui/cursor_pointer.png`, `ui/cursor_finger.png`, `ui/cursor_sword.png` |
 
 Each bake also writes an enlarged contact sheet to `.cache/preview/<asset>.png`. **Look at it
 before committing.** `.cache/` is git-ignored.
@@ -74,6 +75,7 @@ eot/
     grunt.py, brute.py, scavenger.py  the monsters: model, rig and clips (idle, walk, attack, death)
     villager.py, fighter.py  the player's units
     trees.py, ores.py, farm.py, camps.py, barracks.py, palisade.py  still props
+    cursors.py       the mouse cursors, drawn pixel by pixel (no scene)
 ```
 
 An asset module exposes `bake(app_dir, cache, save_blend)`; add a new one to `ASSETS` in

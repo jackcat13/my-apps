@@ -37,6 +37,7 @@ ASSETS = (
     "camps",
     "barracks",
     "palisade",
+    "cursors",
 )
 
 sys.dont_write_bytecode = True  # keep __pycache__ out of the repo

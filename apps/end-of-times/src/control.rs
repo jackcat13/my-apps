@@ -6,7 +6,7 @@
 //! bought let the player build. A palisade is laid by dragging a line, one section per metre.
 //! A monster, a tree, an ore node or a building can be clicked too, to look at it. Whatever single
 //! thing is selected, the panel gives its exact health: a tree's or ore node's is what it still
-//! holds, a farm's grows as it is built (`health_bar.rs` draws the rough share over anything worn
+//! holds, a farm's grows as it is built and falls as it is reaped (`health_bar.rs` draws the rough share over anything worn
 //! down). Also the stock readout down the left of the screen.
 //!
 //! Gameplay stays in `economy.rs` and `buildings.rs`: this module only turns clicks into their
@@ -15,9 +15,14 @@
 //! it is never added under `MinimalPlugins`; what it decides is in plain functions the tests call
 //! directly.
 //!
-//! Hotkeys: `H` selects the Town center; every command button has the key [`Command::key`] gives
-//! it; `Esc` cancels laying something out or clears the selection; and `Shift` adds to the selection
-//! or keeps laying things out.
+//! Hotkeys: `H` selects the Town center; `I` selects the next villager with nothing to do, and
+//! brings the camera to it if it is out of sight; every command button has the letter [`Command::key`] gives
+//! it; `Esc` cancels laying something out, or else clears the selection, or else opens the settings
+//! (`settings.rs`), which list them all; and `Shift` adds to the selection or keeps laying things
+//! out. The letters are the ones the keyboard prints, wherever it has them (`keys.rs`).
+//!
+//! The mouse cursor says what a click would do (`cursor.rs` draws it): a finger over a unit to
+//! select, a sword over a monster the selected units can be sent at.
 
 use bevy::ecs::query::QueryData;
 use bevy::ecs::system::SystemParam;
@@ -29,12 +34,15 @@ use bevy::window::PrimaryWindow;
 
 use crate::balance::FIGHTER_COST;
 use crate::buildings::{Building, FighterTraining, PlaceBuilding, Structure, TrainFighter};
+use crate::camera::LookAt;
+use crate::cursor::Cursor;
 use crate::economy::{
-    Cost, FARM_CELLS, FARM_COST, Farm, MAX_TRAINING_QUEUE, Order, PlaceFarm, ResourceKind,
-    ResourceNode, Role, Route, Stock, Target, Task, TrainVillager, Training, Unit, VILLAGER_COST,
-    site_fits,
+    CARRY_CAPACITY, Cost, FARM_CELLS, FARM_COST, Farm, MAX_TRAINING_QUEUE, Order, PlaceFarm,
+    ResourceKind, ResourceNode, Role, Route, Stock, Target, Task, TrainVillager, Training, Unit,
+    VILLAGER_COST, site_fits,
 };
 use crate::iso::{GroundPosition, Silhouette, to_ground, to_screen};
+use crate::keys::Typed;
 use crate::menu::{
     BUTTON_BEVEL, BUTTON_GAP, BUTTON_OUTLINE, BUTTON_PADDING, BUTTON_SIZE, ButtonState, PIXEL_FONT,
     UI_PX, text,
@@ -43,7 +51,13 @@ use crate::monsters::{Enemy, MonsterKind};
 use crate::nav::{Footprint, NavGrid, building_footprint, cell_of};
 use crate::palette::{EMBER2, EMBER5, ESSENCE3, MOSS2, PURPLE5, PURPLE6, VOID};
 use crate::run::{AppState, BUILDING_FOOTPRINT_HALF_M, Fallen, Health, Simulation, TownCenter};
+use crate::settings::SettingsMenu;
 use crate::skills::{Stat, Upgrades};
+
+/// The letter that selects the Town center.
+const TOWN_CENTER_KEY: char = 'h';
+/// The letter that selects the next villager with nothing to do.
+const IDLE_KEY: char = 'i';
 
 /// How far, in screen pixels, the cursor may move between pressing and releasing the left button
 /// and still count as a click rather than a box drag.
@@ -241,34 +255,42 @@ impl Command {
         Self::LayOut(Plan::Building(Structure::Palisade)),
     ];
 
+    /// What it trains or lays out.
+    fn name(self) -> &'static str {
+        match self {
+            Self::TrainVillager => Role::Villager.name(),
+            Self::TrainFighter => Role::Fighter.name(),
+            Self::LayOut(Plan::Farm) => "Farm",
+            Self::LayOut(Plan::Building(kind)) => kind.name(),
+        }
+    }
+
     fn label(self) -> String {
-        let (name, cost) = match self {
-            Self::TrainVillager => (Role::Villager.name(), &VILLAGER_COST[..]),
-            Self::TrainFighter => (Role::Fighter.name(), FIGHTER_COST),
-            Self::LayOut(plan) => match plan {
-                Plan::Farm => ("Farm", plan.cost()),
-                Plan::Building(kind) => (kind.name(), plan.cost()),
-            },
+        let cost = match self {
+            Self::TrainVillager => &VILLAGER_COST[..],
+            Self::TrainFighter => FIGHTER_COST,
+            Self::LayOut(plan) => plan.cost(),
         };
-        let mut label = name.to_owned();
+        let mut label = self.name().to_owned();
         for (kind, amount) in cost {
             label = format!("{label} {amount} {}", kind.name());
         }
         label.to_uppercase()
     }
 
-    const fn key(self) -> KeyCode {
+    /// The letter that does the same as its button.
+    const fn key(self) -> char {
         match self {
-            Self::TrainVillager => KeyCode::KeyV,
-            Self::TrainFighter => KeyCode::KeyT,
+            Self::TrainVillager => 'v',
+            Self::TrainFighter => 't',
             Self::LayOut(plan) => match plan {
-                Plan::Farm => KeyCode::KeyF,
+                Plan::Farm => 'f',
                 Plan::Building(kind) => match kind {
-                    Structure::LumberjackCamp => KeyCode::KeyL,
-                    Structure::MiningCamp => KeyCode::KeyM,
-                    Structure::FoodStorage => KeyCode::KeyO,
-                    Structure::Barracks => KeyCode::KeyB,
-                    Structure::Palisade => KeyCode::KeyP,
+                    Structure::LumberjackCamp => 'l',
+                    Structure::MiningCamp => 'm',
+                    Structure::FoodStorage => 'o',
+                    Structure::Barracks => 'b',
+                    Structure::Palisade => 'p',
                 },
             },
         }
@@ -301,6 +323,23 @@ impl Command {
             Self::LayOut(plan) => stock.can_afford(plan.cost()),
         }
     }
+}
+
+/// Every letter that does something in a run, and what, for the settings to list.
+pub(crate) fn shortcuts() -> impl Iterator<Item = (char, String)> {
+    let commands = Command::ALL.into_iter().map(|command| {
+        let verb = match command {
+            Command::TrainVillager | Command::TrainFighter => "TRAIN",
+            Command::LayOut(_) => "BUILD",
+        };
+        let does = format!("{verb} {}", command.name().to_uppercase());
+        (command.key(), does)
+    });
+    let selects = [
+        (TOWN_CENTER_KEY, "SELECT THE TOWN CENTER".to_owned()),
+        (IDLE_KEY, "SELECT THE NEXT IDLE VILLAGER".to_owned()),
+    ];
+    selects.into_iter().chain(commands)
 }
 
 /// A command button's label, recoloured with the button's state.
@@ -424,9 +463,10 @@ impl Plugin for ControlPlugin {
                 Update,
                 (
                     deselect_fallen,
-                    hotkeys,
-                    left_click,
-                    right_click,
+                    (hotkeys, left_click, right_click)
+                        .chain()
+                        .run_if(in_state(SettingsMenu::Closed)),
+                    aim_cursor,
                     show_commands,
                     style_command_buttons,
                     update_texts,
@@ -437,6 +477,7 @@ impl Plugin for ControlPlugin {
                     .before(Simulation)
                     .run_if(in_state(AppState::InRun)),
             )
+            .add_systems(OnExit(AppState::InRun), rest_cursor)
             .add_observer(on_command_activated);
     }
 }
@@ -609,6 +650,62 @@ impl Offer<'_, '_> {
     }
 }
 
+/// What is selected, for the keys that change it.
+#[derive(SystemParam)]
+struct Choice<'w, 's> {
+    commands: Commands<'w, 's>,
+    selected: Query<'w, 's, Entity, With<Selected>>,
+    town_center: Query<'w, 's, Entity, With<TownCenter>>,
+    units: Query<'w, 's, (Entity, &'static Unit, &'static GroundPosition), Without<Fallen>>,
+    look_at: MessageWriter<'w, LookAt>,
+}
+
+impl Choice<'_, '_> {
+    fn clear(&mut self) {
+        for entity in &self.selected {
+            self.commands.entity(entity).remove::<Selected>();
+        }
+    }
+
+    fn town_center(&mut self) {
+        self.clear();
+        for entity in &self.town_center {
+            self.commands.entity(entity).insert(Selected);
+        }
+    }
+
+    /// Selects the villager with nothing to do that comes after the one selected, and looks at it.
+    /// `false`, leaving the selection alone, if they are all at work.
+    fn next_idle(&mut self) -> bool {
+        let idle = self
+            .units
+            .iter()
+            .filter(|(_, unit, _)| unit.role == Role::Villager && unit.task == Task::Idle)
+            .map(|(entity, ..)| entity);
+        let Some(next) = next_after(self.selected.iter().max(), idle) else {
+            return false;
+        };
+        self.clear();
+        self.commands.entity(next).insert(Selected);
+        if let Ok((.., ground)) = self.units.get(next) {
+            self.look_at.write(LookAt(to_screen(ground.0)));
+        }
+        true
+    }
+}
+
+/// The one of `candidates` that follows `last`, going round: the first again after the last.
+fn next_after<T: Ord + Copy>(
+    last: Option<T>,
+    candidates: impl Iterator<Item = T> + Clone,
+) -> Option<T> {
+    candidates
+        .clone()
+        .filter(|&one| last.is_some_and(|last| one > last))
+        .min()
+        .or_else(|| candidates.min())
+}
+
 /// See the module doc comment.
 #[expect(
     clippy::needless_pass_by_value,
@@ -616,35 +713,35 @@ impl Offer<'_, '_> {
 )]
 fn hotkeys(
     keys: Res<ButtonInput<KeyCode>>,
-    mut commands: Commands,
-    selected: Query<Entity, With<Selected>>,
-    building: Query<Entity, With<TownCenter>>,
+    typed: Res<Typed>,
+    mut choice: Choice,
     offer: Offer,
     mut carry_out: CarryOut,
     mut drag: ResMut<Drag>,
+    mut settings: ResMut<NextState<SettingsMenu>>,
 ) {
-    let clear = |commands: &mut Commands| {
-        for entity in &selected {
-            commands.entity(entity).remove::<Selected>();
-        }
-    };
     if keys.just_pressed(KeyCode::Escape) {
         if carry_out.placing.0.take().is_some() {
             drag.0 = None;
+        } else if !choice.selected.is_empty() {
+            choice.clear();
         } else {
-            clear(&mut commands);
+            // The button may be let go while the settings are open, where nothing would see it.
+            drag.0 = None;
+            settings.set(SettingsMenu::Open);
         }
     }
-    if keys.just_pressed(KeyCode::KeyH) {
-        clear(&mut commands);
-        for entity in &building {
-            commands.entity(entity).insert(Selected);
-        }
+    if typed.has(TOWN_CENTER_KEY) {
+        choice.town_center();
+        carry_out.placing.0 = None;
+        drag.0 = None;
+    }
+    if typed.has(IDLE_KEY) && choice.next_idle() {
         carry_out.placing.0 = None;
         drag.0 = None;
     }
     for command in Command::ALL {
-        if keys.just_pressed(command.key()) && offer.shown(command) && offer.ready(command) {
+        if typed.has(command.key()) && offer.shown(command) && offer.ready(command) {
             carry_out.run(command);
         }
     }
@@ -952,6 +1049,59 @@ fn right_click(
     orders.write(Order { villagers, target });
 }
 
+/// The cursor for pointing at `cursor` (a world point): a sword over one of the `monsters` when
+/// there are units selected to send at it (`commanding`), as a right click would; otherwise a finger
+/// over any monster or one of the player's `units`, as a left click would select it.
+fn cursor_at(
+    cursor: Vec2,
+    commanding: bool,
+    units: impl IntoIterator<Item = (Entity, Vec2, Silhouette)>,
+    monsters: impl IntoIterator<Item = (Entity, Vec2, Silhouette)>,
+) -> Cursor {
+    if frontmost(cursor, monsters).is_some() {
+        if commanding {
+            Cursor::Sword
+        } else {
+            Cursor::Finger
+        }
+    } else if frontmost(cursor, units).is_some() {
+        Cursor::Finger
+    } else {
+        Cursor::Pointer
+    }
+}
+
+/// Picks the cursor: the plain pointer over a panel, while laying something out and with the settings
+/// open, and otherwise what [`cursor_at`] says.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Res<T> is a Bevy SystemParam; systems take it by value, not by reference"
+)]
+fn aim_cursor(
+    pointer: Pointer,
+    placing: Res<Placing>,
+    settings: Res<State<SettingsMenu>>,
+    things: Clickable,
+    mut cursor: ResMut<Cursor>,
+) {
+    let on_the_world =
+        *settings.get() == SettingsMenu::Closed && placing.0.is_none() && !pointer.over_ui();
+    let aimed = pointer.world().filter(|_| on_the_world).map(|at| {
+        let commanding = things.units.iter().any(|(_, _, selected)| selected);
+        let units = things
+            .units
+            .iter()
+            .map(|(entity, ground, _)| (entity, ground.0, VILLAGER_SILHOUETTE));
+        cursor_at(at, commanding, units, things.things.monsters())
+    });
+    cursor.set_if_neq(aimed.unwrap_or_default());
+}
+
+/// The screens outside a run only ever show the plain pointer.
+fn rest_cursor(mut cursor: ResMut<Cursor>) {
+    cursor.set_if_neq(Cursor::default());
+}
+
 #[expect(
     clippy::needless_pass_by_value,
     reason = "On<E> and ResMut<T> are Bevy SystemParams (observer trigger, resource handle); \
@@ -1172,13 +1322,16 @@ fn update_texts(
         health_line(one.health.copied(), one.node.copied(), one.farm.copied())
     });
     let site = single.and_then(|one| one.building.copied());
+    let loads = load_line(offer.selected.iter().filter_map(|one| one.unit));
     for (mut text, is_selection, is_health) in &mut lines {
         let line = if is_selection {
             selection(&offer.selected).describe()
         } else if is_health {
             health.clone()
-        } else {
+        } else if loads.is_empty() {
             progress_line(offer.training(), site)
+        } else {
+            loads.clone()
         };
         set_text(&mut text, line);
     }
@@ -1196,6 +1349,30 @@ fn health_line(health: Option<Health>, node: Option<ResourceNode>, farm: Option<
         return String::new();
     };
     format!("HP {}/{}", current.max(0.0).ceil(), max.ceil())
+}
+
+/// What the villagers among the selected `units` have gathered and not yet brought back: for one,
+/// out of what it can carry (`WOOD 6/10`); for several, the total of each resource.
+fn load_line<'a>(units: impl Iterator<Item = &'a Unit>) -> String {
+    let villagers: Vec<&Unit> = units.filter(|unit| unit.role == Role::Villager).collect();
+    let loads = villagers.iter().filter_map(|unit| unit.carrying);
+    let lines: Vec<String> = ResourceKind::ALL
+        .into_iter()
+        .filter_map(|kind| {
+            let of_kind = loads.clone().filter(|load| load.kind == kind);
+            let amount: u32 = of_kind.map(|load| load.amount).sum();
+            let name = kind.name().to_uppercase();
+            match villagers.len() {
+                _ if amount == 0 => None,
+                1 => Some(format!("{name} {amount}/{CARRY_CAPACITY}")),
+                _ => Some(format!("{name} {amount}")),
+            }
+        })
+        .collect();
+    if lines.is_empty() && !villagers.is_empty() {
+        return "CARRYING NOTHING".to_owned();
+    }
+    lines.join("  ")
 }
 
 fn set_text(text: &mut Mut<Text>, line: String) {
@@ -1379,24 +1556,29 @@ mod tests {
 
     use super::{
         BUILDING_PICK_HEIGHT_M, BUILDING_SILHOUETTE, COMMAND_WIDTH, Command, FARM_SILHOUETTE,
-        GRUNT_SILHOUETTE, Lone, ORE_SILHOUETTE, PANEL_INSET, PANEL_PADDING, Plan, RING_HALF_SIZE,
-        STOCK_NAME_WIDTH, STOCK_ROW_GAP, STOCK_TOP, Selection, TASK_CROSS_ARM_M, TASK_DOT_PX,
-        TASK_GAP_PX, TREE_SILHOUETTE, VILLAGER_SILHOUETTE, clicked, cross_arms, deselect_fallen,
-        dots, draw_overlays, draw_tasks, frontmost, health_line, hotkeys, in_box, left_click, line,
-        progress_line, right_click, ring_edge, show_commands, style_command_buttons, task_target,
-        update_texts,
+        GRUNT_SILHOUETTE, IDLE_KEY, Lone, ORE_SILHOUETTE, PANEL_INSET, PANEL_PADDING, Placing,
+        Plan, RING_HALF_SIZE, STOCK_NAME_WIDTH, STOCK_ROW_GAP, STOCK_TOP, Selected, Selection,
+        SettingsMenu, Silhouette, TASK_CROSS_ARM_M, TASK_DOT_PX, TASK_GAP_PX, TOWN_CENTER_KEY,
+        TREE_SILHOUETTE, VILLAGER_SILHOUETTE, aim_cursor, clicked, cross_arms, cursor_at,
+        deselect_fallen, dots, draw_overlays, draw_tasks, frontmost, health_line, hotkeys, in_box,
+        left_click, line, load_line, next_after, progress_line, rest_cursor, right_click,
+        ring_edge, show_commands, style_command_buttons, task_target, update_texts,
     };
     use crate::buildings::{Building, Structure};
+    use crate::cursor::Cursor;
     use crate::economy::{
-        FARM_CELLS, Farm, Leg, MAX_TRAINING_QUEUE, ResourceKind, ResourceNode, Route, Stock, Task,
-        Training,
+        CARRY_CAPACITY, FARM_CELLS, Farm, Leg, Load, MAX_TRAINING_QUEUE, ResourceKind,
+        ResourceNode, Role, Route, Stock, Task, Training, Unit,
     };
     use crate::iso::{PX_PER_M_UP, square_distance, to_screen};
+    use crate::keys::Layout;
     use crate::menu::{BUTTON_BEVEL, BUTTON_PADDING, UI_PX};
     use crate::monsters::MonsterKind;
     use crate::nav::cell_centre;
+    use crate::run::AppState;
     use crate::run::{BUILDING_FOOTPRINT_HALF_M, Health};
     use crate::skills::{Stat, Upgrades};
+    use crate::testing::{frames, go_to, press, whole_game};
 
     #[test]
     fn a_busy_villager_points_at_what_it_works_on_or_where_it_walks() {
@@ -1768,8 +1950,13 @@ mod tests {
     fn every_command_has_its_own_key_and_a_label_that_fits_its_button() {
         let room = (COMMAND_WIDTH - 2.0 * (BUTTON_PADDING + BUTTON_BEVEL)) / UI_PX / 8.0;
         for (i, command) in Command::ALL.into_iter().enumerate() {
-            let taken = [KeyCode::KeyH, KeyCode::Escape];
-            assert!(!taken.contains(&command.key()), "{command:?}");
+            let camera = [Layout::Qwerty, Layout::Azerty].map(Layout::camera_keys);
+            let key = command.key();
+            assert!(key.is_ascii_lowercase() && ![TOWN_CENTER_KEY, IDLE_KEY].contains(&key));
+            let moves_the_camera = camera
+                .iter()
+                .any(|keys| keys.contains(key.to_ascii_uppercase()));
+            assert!(!moves_the_camera, "{command:?}");
             let earlier = &Command::ALL[..i];
             assert!(earlier.iter().all(|other| other.key() != command.key()));
             let label = command.label();
@@ -1778,6 +1965,155 @@ mod tests {
         }
         assert_eq!(Command::TrainVillager.label(), "VILLAGER 50 FOOD");
         assert_eq!(Command::TrainFighter.label(), "FIGHTER 80 FOOD 40 WOOD");
+    }
+
+    #[test]
+    fn the_cursor_shows_what_a_click_would_do() {
+        let unit = (
+            Entity::from_raw_u32(1).expect("an id"),
+            Vec2::ZERO,
+            VILLAGER_SILHOUETTE,
+        );
+        let grunt = (
+            Entity::from_raw_u32(2).expect("an id"),
+            Vec2::new(6.0, 0.0),
+            GRUNT_SILHOUETTE,
+        );
+        let over = |thing: (Entity, Vec2, Silhouette)| to_screen(thing.1) + Vec2::new(0.0, 10.0);
+        for commanding in [false, true] {
+            let at = |cursor| cursor_at(cursor, commanding, [unit], [grunt]);
+            assert_eq!(at(over(unit)), Cursor::Finger);
+            assert_eq!(at(Vec2::new(0.0, -300.0)), Cursor::Pointer);
+            let enemy = if commanding {
+                Cursor::Sword
+            } else {
+                Cursor::Finger
+            };
+            assert_eq!(at(over(grunt)), enemy);
+        }
+    }
+
+    #[test]
+    fn escape_cancels_then_deselects_then_opens_the_settings() {
+        let mut app = whole_game(0);
+        go_to(&mut app, AppState::InRun);
+        let villager = app
+            .world_mut()
+            .query_filtered::<Entity, With<Unit>>()
+            .iter(app.world())
+            .next()
+            .expect("a run starts with villagers");
+        app.world_mut().entity_mut(villager).insert(Selected);
+        press(&mut app, KeyCode::KeyF, "f");
+        assert!(app.world().resource::<Placing>().0.is_some());
+        let mut escape = || {
+            press(&mut app, KeyCode::Escape, "");
+            app.update();
+            let world = app.world();
+            (
+                world.resource::<Placing>().0.is_some(),
+                world.get::<Selected>(villager).is_some(),
+                *world.resource::<State<SettingsMenu>>().get(),
+            )
+        };
+
+        assert_eq!(escape(), (false, true, SettingsMenu::Closed));
+        assert_eq!(escape(), (false, false, SettingsMenu::Closed));
+        assert_eq!(escape(), (false, false, SettingsMenu::Open));
+    }
+
+    #[test]
+    fn the_idle_shortcut_goes_round_the_villagers_with_nothing_to_do() {
+        let mut app = whole_game(0);
+        go_to(&mut app, AppState::InRun);
+        let mut units = app.world_mut().query_filtered::<Entity, With<Unit>>();
+        let mut villagers: Vec<Entity> = units.iter(app.world()).collect();
+        villagers.sort_unstable();
+        let [first, busy, last] = villagers[..] else {
+            panic!("a run starts with three villagers");
+        };
+        let set_task = |app: &mut App, one, task| {
+            app.world_mut()
+                .get_mut::<Unit>(one)
+                .expect("a villager")
+                .task = task;
+        };
+        let next = |app: &mut App| {
+            press(app, KeyCode::KeyI, "i");
+            let mut selected = app.world_mut().query_filtered::<Entity, With<Selected>>();
+            selected.iter(app.world()).collect::<Vec<_>>()
+        };
+        set_task(&mut app, busy, Task::Walk);
+        // Nothing to walk to would leave it idle at once.
+        app.world_mut()
+            .get_mut::<Route>(busy)
+            .expect("a villager")
+            .0 = [Vec2::splat(30.0)].into();
+
+        for expected in [first, last, first] {
+            assert_eq!(next(&mut app), [expected]);
+        }
+        let mut unit = app.world_mut().get_mut::<Unit>(first).expect("a villager");
+        unit.role = Role::Fighter;
+        assert_eq!(next(&mut app), [last], "a fighter is not a villager");
+        assert_eq!(next(&mut app), [last], "the only one left");
+    }
+
+    #[test]
+    fn the_next_one_comes_after_the_last_and_goes_round() {
+        let next = |last| next_after(last, [5, 2, 9].into_iter());
+        assert_eq!(next(None), Some(2));
+        assert_eq!(next(Some(2)), Some(5));
+        assert_eq!(next(Some(3)), Some(5), "one that has found work since");
+        assert_eq!(next(Some(9)), Some(2));
+        assert_eq!(next_after(Some(1), core::iter::empty()), None);
+    }
+
+    #[test]
+    fn the_panel_says_what_the_selected_villagers_carry() {
+        let carrying = |kind, amount| {
+            let mut unit = Unit::default();
+            unit.carrying = Some(Load { kind, amount });
+            unit
+        };
+        let wood = carrying(ResourceKind::Wood, 6);
+        let food = carrying(ResourceKind::Food, 3);
+        let mut fighter = Unit::default();
+        fighter.role = Role::Fighter;
+        assert_eq!(
+            load_line([&wood].into_iter()),
+            format!("WOOD 6/{CARRY_CAPACITY}")
+        );
+        assert_eq!(
+            load_line([&Unit::default()].into_iter()),
+            "CARRYING NOTHING"
+        );
+        let several = load_line([&wood, &food, &wood, &fighter].into_iter());
+        assert!(
+            several.contains("WOOD 12") && several.contains("FOOD 3"),
+            "{several}"
+        );
+        assert_eq!(load_line([&fighter].into_iter()), "");
+        assert_eq!(load_line(core::iter::empty()), "");
+    }
+
+    #[test]
+    fn no_shortcut_works_with_the_settings_open() {
+        let mut app = whole_game(0);
+        go_to(&mut app, AppState::InRun);
+        press(&mut app, KeyCode::Escape, "");
+        app.update();
+        press(&mut app, KeyCode::KeyH, "h");
+        frames(&mut app, 2);
+        let mut selected = app.world_mut().query_filtered::<(), With<Selected>>();
+        assert_eq!(selected.iter(app.world()).count(), 0);
+
+        press(&mut app, KeyCode::Escape, "");
+        app.update();
+        press(&mut app, KeyCode::KeyH, "h");
+        frames(&mut app, 2);
+        let mut selected = app.world_mut().query_filtered::<(), With<Selected>>();
+        assert_eq!(selected.iter(app.world()).count(), 1);
     }
 
     #[test]
@@ -1814,6 +2150,8 @@ mod tests {
         check(&mut world, hotkeys);
         check(&mut world, left_click);
         check(&mut world, right_click);
+        check(&mut world, aim_cursor);
+        check(&mut world, rest_cursor);
         check(&mut world, show_commands);
         check(&mut world, style_command_buttons);
         check(&mut world, update_texts);
@@ -1860,11 +2198,25 @@ mod tests {
             "a bare site"
         );
         assert_eq!(
-            health_line(None, None, Some(Farm { progress: 0.5 })),
+            health_line(
+                None,
+                None,
+                Some(Farm {
+                    progress: 0.5,
+                    reaped: 0
+                })
+            ),
             "HP 50/100"
         );
         assert_eq!(
-            health_line(None, None, Some(Farm { progress: 1.0 })),
+            health_line(
+                None,
+                None,
+                Some(Farm {
+                    progress: 1.0,
+                    reaped: 0
+                })
+            ),
             "HP 100/100"
         );
     }
