@@ -1,11 +1,11 @@
 {
   "version": 1,
   "currency": "dark_essence",
-  "notes": "",
+  "notes": "Rules for every run, not tied to a skill:\n- Grunts gain 20% of their base health per minute of the run.\n- Grunts still make for the Town center, but turn on a villager or fighter that attacks them, for 3 damage a second.",
   "branches": [
     {
       "id": "economy",
-      "name": "Economy",
+      "name": "Buildings",
       "colour": "#ffaa3b"
     },
     {
@@ -19,5 +19,326 @@
       "colour": "#847aa8"
     }
   ],
-  "skills": []
+  "skills": [
+    {
+      "id": "villager_attack_1",
+      "name": "Villager attack +1",
+      "branch": "combat",
+      "x": -168,
+      "y": 24,
+      "description": "Villager attack +1",
+      "max_rank": 4,
+      "costs": [
+        5,
+        50,
+        100,
+        200
+      ],
+      "effects": [
+        {
+          "stat": "Villager attack",
+          "op": "add",
+          "per_rank": 1
+        }
+      ],
+      "requires_mode": "all",
+      "requires": [],
+      "notes": "Base attack is 1 every 0.67 s. Kept strong on purpose: grunts toughen during a run (see the notes on the whole tree)."
+    },
+    {
+      "id": "unlock_barracks",
+      "name": "Unlock barracks",
+      "branch": "economy",
+      "x": 72,
+      "y": 24,
+      "description": "Unlock barracks building",
+      "max_rank": 1,
+      "costs": [
+        50
+      ],
+      "effects": [
+        {
+          "stat": "Barracks",
+          "op": "unlock",
+          "per_rank": null
+        },
+        {
+          "stat": "Fighter",
+          "op": "unlock",
+          "per_rank": null
+        }
+      ],
+      "requires_mode": "all",
+      "requires": [
+        {
+          "skill": "villager_attack_1",
+          "rank": 1
+        }
+      ],
+      "notes": "Barracks allow to spawn fighters by default.\nBarracks cost 250 wood in a run.\nFighter: 50 health, 4 damage once a second, villager walk speed, trained in 20 s for 80 food and 40 wood."
+    },
+    {
+      "id": "fighter_attack_2",
+      "name": "Fighter attack +2",
+      "branch": "combat",
+      "x": 72,
+      "y": 144,
+      "description": "Fighter attack +2",
+      "max_rank": 5,
+      "costs": [
+        10,
+        100,
+        200,
+        300,
+        400
+      ],
+      "effects": [
+        {
+          "stat": "Fighter attack",
+          "op": "add",
+          "per_rank": 2
+        }
+      ],
+      "requires_mode": "all",
+      "requires": [
+        {
+          "skill": "unlock_barracks",
+          "rank": 1
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "id": "all_units_speed_5",
+      "name": "All units speed +5%",
+      "branch": "town_center",
+      "x": -168,
+      "y": 144,
+      "description": "All units speed +5%",
+      "max_rank": 2,
+      "costs": [
+        500,
+        1000
+      ],
+      "effects": [
+        {
+          "stat": "Villager walk speed",
+          "op": "percent",
+          "per_rank": 5
+        },
+        {
+          "stat": "Fighter walk speed",
+          "op": "percent",
+          "per_rank": 5
+        }
+      ],
+      "requires_mode": "all",
+      "requires": [
+        {
+          "skill": "villager_attack_1",
+          "rank": 4
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "id": "unlock_mining_camps",
+      "name": "Unlock mining camps",
+      "branch": "economy",
+      "x": -168,
+      "y": -96,
+      "description": "Unlock mining camps where villagers can unload ores",
+      "max_rank": 1,
+      "costs": [
+        30
+      ],
+      "effects": [
+        {
+          "stat": "Mining camp",
+          "op": "unlock",
+          "per_rank": null
+        }
+      ],
+      "requires_mode": "all",
+      "requires": [],
+      "notes": "Nothing costs stone or ore yet, on purpose: later unlocks will use them."
+    },
+    {
+      "id": "unlock_food_storage",
+      "name": "Unlock food storage",
+      "branch": "economy",
+      "x": -168,
+      "y": -216,
+      "description": "Unlock food storage where villagers can unload food",
+      "max_rank": 1,
+      "costs": [
+        30
+      ],
+      "effects": [
+        {
+          "stat": "Food storage",
+          "op": "unlock",
+          "per_rank": null
+        }
+      ],
+      "requires_mode": "all",
+      "requires": [],
+      "notes": ""
+    },
+    {
+      "id": "unlock_lumberjack_camp",
+      "name": "Unlock lumberjack camp",
+      "branch": "economy",
+      "x": -168,
+      "y": -336,
+      "description": "Unlock lumberjack camp where villager can unload wood",
+      "max_rank": 1,
+      "costs": [
+        30
+      ],
+      "effects": [
+        {
+          "stat": "Lumberjack camp",
+          "op": "unlock",
+          "per_rank": null
+        }
+      ],
+      "requires_mode": "all",
+      "requires": [],
+      "notes": ""
+    },
+    {
+      "id": "unlock_middle_age",
+      "name": "Unlock middle age",
+      "branch": "town_center",
+      "x": 312,
+      "y": 24,
+      "description": "Unlock middle age",
+      "max_rank": 1,
+      "costs": [
+        500
+      ],
+      "effects": [
+        {
+          "stat": "Middle age",
+          "op": "unlock",
+          "per_rank": null
+        },
+        {
+          "stat": "Palisade wall",
+          "op": "unlock",
+          "per_rank": null
+        },
+        {
+          "stat": "Town center health",
+          "op": "add",
+          "per_rank": 200
+        }
+      ],
+      "requires_mode": "all",
+      "requires": [
+        {
+          "skill": "unlock_barracks",
+          "rank": 1
+        },
+        {
+          "skill": "unlock_mining_camps",
+          "rank": 1
+        },
+        {
+          "skill": "unlock_food_storage",
+          "rank": 1
+        },
+        {
+          "skill": "unlock_lumberjack_camp",
+          "rank": 1
+        }
+      ],
+      "notes": "Once bought, every run starts in Middle age. The first age can't be chosen any more.\n\nComes with it:\n- New Town center look.\n- Town center health 400 instead of 200.\n- Palisade wall: 5 wood and 100 health per 1 m section. It blocks grunts, who must break through.\n- First boss, the Scavenger: arrives at minute 8, once per run. 1,500 health, 50 damage a second, attacks whoever hits it. Gives 250 Dark essence, banked the moment it dies.\n- New monster, the brute: slow and heavy, 100 health, 30 damage a second to buildings, gives 5 Dark essence. 1 in 10 monsters, from the start of the run. Grunts stay as they are."
+    },
+    {
+      "id": "mining_speed_5",
+      "name": "Mining speed +5%",
+      "branch": "town_center",
+      "x": -408,
+      "y": -96,
+      "description": "Mining speed +5%",
+      "max_rank": 2,
+      "costs": [
+        500,
+        1000
+      ],
+      "effects": [
+        {
+          "stat": "Mining speed",
+          "op": "percent",
+          "per_rank": 5
+        }
+      ],
+      "requires_mode": "all",
+      "requires": [
+        {
+          "skill": "unlock_mining_camps",
+          "rank": 1
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "id": "harvesting_speed_5",
+      "name": "Harvesting speed +5%",
+      "branch": "town_center",
+      "x": -408,
+      "y": -216,
+      "description": "Harvesting speed +5%",
+      "max_rank": 2,
+      "costs": [
+        500,
+        1000
+      ],
+      "effects": [
+        {
+          "stat": "Harvesting speed",
+          "op": "percent",
+          "per_rank": 5
+        }
+      ],
+      "requires_mode": "all",
+      "requires": [
+        {
+          "skill": "unlock_food_storage",
+          "rank": 1
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "id": "logging_speed_5",
+      "name": "Logging speed +5%",
+      "branch": "town_center",
+      "x": -408,
+      "y": -336,
+      "description": "Logging speed +5%",
+      "max_rank": 2,
+      "costs": [
+        500,
+        1000
+      ],
+      "effects": [
+        {
+          "stat": "Logging speed",
+          "op": "percent",
+          "per_rank": 5
+        }
+      ],
+      "requires_mode": "all",
+      "requires": [
+        {
+          "skill": "unlock_lumberjack_camp",
+          "rank": 1
+        }
+      ],
+      "notes": ""
+    }
+  ]
 }

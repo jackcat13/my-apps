@@ -252,6 +252,14 @@ save data and a small upgrade screen before anything is playable at all.
   take their own free cell round what they work. Farms are flat, so everyone walks over them;
   they only refuse another farm, a tree or the walls under them.
 
+- **First skill tree and ages (later request):** the tree goes up to Middle age, the second age.
+  The design is `assets/skill_tree.json`, and its notes hold every number. In short: buying Middle
+  age makes every later run start in it, with no way back to the first age. It brings a new Town
+  center look, a sturdier Town center, palisade walls, the brute and the first boss, the
+  Scavenger. Grunts gain health as a run goes on, so that upgraded villagers can't hold them off
+  for ever, and in both ages they turn on a unit that attacks them instead of ignoring it. Each
+  run's rates and prices were set from rough estimates, not from play, so expect to tune them.
+
 ## Verified facts
 
 - The repository has no Cargo workspace; this app will be a standalone Cargo project under
@@ -282,10 +290,10 @@ None — every question raised in this interview was answered.
 
 ## Open threads
 
-- **Ages (idea, not decided):** the Town center is drawn as a deliberately primitive village
-  square (thatch, daub, timber, a campfire) so the skill tree can later unlock more advanced
-  technology, probably through Age-of-Empires-like ages that change how it looks. What the ages
-  are, how they are reached and what each one unlocks is still open.
+- **First skill tree, still to settle** (the rest is under "Routine choices"): what each camp costs
+  in a run; whether monsters attack camps and barracks or only the Town center; the brute's walking
+  speed and how hard it hits units; what stone and ores are spent on (left open on purpose, for
+  later unlocks); what comes after Middle age.
 - Resource-economy specifics beyond the two named resources (e.g. exact gather rates, tech
   tree contents, specific building/unit roster) were not explored in this interview and are
   left to the detailed design pass once the MVP slice (Q12) is underway.
