@@ -201,6 +201,15 @@ it looked like a different game, so the menu now stages its scene from the sprit
   uneven. The menu draws text at 16 px (two screen pixels per font pixel, the menu's grid) and
   its title at 48 px.
 
+## Licence
+
+`LICENSE` covers this folder only: public source, but playing requires a purchased copy.
+
+- Its section 6 names the third-party material in the folder. Bringing in any other (a font, sound,
+  image or copied code) means adding it there and keeping its licence text next to it. It must
+  allow commercial use.
+- Don't change the terms without asking the user.
+
 ## Verification
 
 AI agents must not run the application (`cargo run`, launching the built binary, the `run`
