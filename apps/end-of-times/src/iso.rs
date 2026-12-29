@@ -32,13 +32,29 @@ const Z_PER_PX: f32 = 0.001;
 #[require(Transform)]
 pub(crate) struct GroundPosition(pub(crate) Vec2);
 
+/// Something flat that others stand on, like a farm: drawn at the depth of its rearmost point,
+/// `reach_m` behind its centre, so whoever is on it draws over it. At its centre's depth it would
+/// hide whoever stands on its back half and tie with whoever stands in its middle, the two then
+/// taking turns in front.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub(crate) struct LiesFlat {
+    pub(crate) reach_m: f32,
+}
+
 /// Moves every [`GroundPosition`] that changed to its screen pixel, at the depth that draws it
 /// over whatever stands behind it.
 pub(crate) fn place_on_screen(
-    mut placed: Query<(&GroundPosition, &mut Transform), Changed<GroundPosition>>,
+    mut placed: Query<
+        (&GroundPosition, Option<&LiesFlat>, &mut Transform),
+        Changed<GroundPosition>,
+    >,
 ) {
-    for (ground, mut transform) in &mut placed {
+    for (ground, flat, mut transform) in &mut placed {
         transform.translation = screen_translation(ground.0);
+        if let Some(flat) = flat {
+            let rear = ground.0 - Vec2::new(0.0, flat.reach_m);
+            transform.translation.z = depth(to_screen(rear).y);
+        }
     }
 }
 

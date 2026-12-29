@@ -48,7 +48,7 @@ Isometric pixel-art base-building survival game with run-based incremental meta-
     in or trains (`TrainFighter`), and their fall.
   - `iso.rs`: the projection the art is baked with. Gameplay positions are `GroundPosition`s in
     metres on the ground, and `place_on_screen` derives each `Transform` from them (y-sorted by
-    depth).
+    depth; what others stand on, like a farm, is `LiesFlat` and sorts by its rear corner).
   - `art.rs`: which baked sheet or image draws what, and the parsed manifests (compiled in).
   - `world.rs`: dresses entities with that art when their marker appears (`TownCenter`, `Enemy`,
     `Unit`, `ResourceNode`, `Farm`, `Building`, and the menu's `Lurker` and `TorchIcon`), and picks,
@@ -109,6 +109,10 @@ Isometric pixel-art base-building survival game with run-based incremental meta-
     heaps, the Town center, buildings, bosses) as dithered, palette-coloured silhouettes. It measures cover on the
     drawn pixels of the loaded sheets, so like `world.rs` it is added only in `run`, never under
     `MinimalPlugins` (its tests insert the image assets by hand). Bosses get no silhouette.
+  - `highlight.rs`: outlines the tree or ore node a right click would send the selected villagers to
+    (`AimedNode`, set by `control.rs` with the same picking as the click), over everything in front
+    of it. The outline sheets are cut from the loaded sheets on first use, so a sheet needs a clear
+    pixel round each frame's art.
   - `health_bar.rs`: AoE2-style bars over every entity that is worn down (hidden when untouched
     or fallen): the Town center, buildings, units and monsters by their `Health`, trees and ore nodes by
     what they still hold (`ResourceNode::health`), farms by how far they are built, then by the food left

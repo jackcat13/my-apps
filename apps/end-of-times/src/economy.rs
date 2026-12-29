@@ -27,7 +27,7 @@ use bevy::prelude::*;
 use crate::balance::{FIGHTER_DAMAGE, FIGHTER_GUARD_M, FIGHTER_SWING_SECS};
 use crate::buildings::Building;
 use crate::crowd::{Body, Crowd, Walker};
-use crate::iso::{GroundPosition, square_distance};
+use crate::iso::{GroundPosition, LiesFlat, square_distance};
 use crate::map::{self, Deposit, SplitMix64};
 use crate::monsters::Enemy;
 use crate::nav::{self, Footprint, Goal, NavGrid, Side, building_footprint, cell_centre, cell_of};
@@ -135,6 +135,8 @@ const FARM_MAX_HEALTH: f32 = 100.0;
 const FARM_FOOD: u16 = 300;
 /// A farm is this many cells each way.
 pub(crate) const FARM_CELLS: i32 = 3;
+/// From a farm's centre to its corners, in metres: half the diagonal of its [`FARM_CELLS`] cells.
+const FARM_REACH_M: f32 = 1.5 * core::f32::consts::SQRT_2;
 /// No farm cell's centre may lie closer to the building's centre than this
 /// ([`square_distance`], metres), keeping a ring of open ground round the walls where grunts
 /// walk straight in (`monsters.rs`).
@@ -261,6 +263,7 @@ impl ResourceNode {
 /// A farm: a construction site until villagers have built it, then a field that gives
 /// [`FARM_FOOD`], wearing down as it does.
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq)]
+#[require(LiesFlat { reach_m: FARM_REACH_M })]
 pub(crate) struct Farm {
     /// From 0 when laid out to 1 when built.
     pub(crate) progress: f32,
@@ -1972,6 +1975,30 @@ mod tests {
         assert!(app.world().get_entity(farm).is_err(), "worn out");
         assert_eq!(stock(&app, ResourceKind::Food), 200 + 3);
         assert_eq!(villager(&app, worker).task, Task::Idle);
+    }
+
+    #[test]
+    fn everyone_on_a_farm_draws_over_it() {
+        let mut app = running_app(Terrain::Bare);
+        let (farm, _) = farmed(&mut app, 0);
+        let plot = *app.world().get::<Footprint>(farm).expect("a plot");
+        let on_it: Vec<Entity> = plot
+            .cells()
+            .map(|cell| {
+                app.world_mut()
+                    .spawn(GroundPosition(cell_centre(cell)))
+                    .id()
+            })
+            .collect();
+        app.update();
+
+        let z = |entity| {
+            let place = app.world().get::<Transform>(entity);
+            place.expect("placed on screen").translation.z
+        };
+        for stander in on_it {
+            assert!(z(stander) > z(farm), "{} on {}", z(stander), z(farm));
+        }
     }
 
     #[test]

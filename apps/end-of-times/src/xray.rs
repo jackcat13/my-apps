@@ -44,7 +44,7 @@ const SAMPLE_STEP_PX: usize = 3;
 const REACH_UP_PX: f32 = 170.0;
 const REACH_SIDE_PX: f32 = 140.0;
 /// A solid pixel, as the bake writes it: the contact shadow is half transparent.
-const SOLID: u8 = u8::MAX;
+pub(crate) const SOLID: u8 = u8::MAX;
 
 /// Adds the silhouettes. See the module doc comment.
 #[derive(Debug, Default)]
@@ -257,7 +257,7 @@ fn silhouette_of(image: &Image) -> Option<Image> {
     Some(silhouette)
 }
 
-fn is_rgba8(image: &Image) -> bool {
+pub(crate) fn is_rgba8(image: &Image) -> bool {
     matches!(
         image.texture_descriptor.format,
         TextureFormat::Rgba8Unorm | TextureFormat::Rgba8UnormSrgb

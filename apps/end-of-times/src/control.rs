@@ -22,7 +22,8 @@
 //! out. The letters are the ones the keyboard prints, wherever it has them (`keys.rs`).
 //!
 //! The mouse cursor says what a click would do (`cursor.rs` draws it): a finger over a unit to
-//! select, a sword over a monster the selected units can be sent at.
+//! select, a sword over a monster the selected units can be sent at. With a villager selected, the
+//! tree or ore node a right click would send it to is outlined (`highlight.rs`).
 
 use bevy::ecs::query::QueryData;
 use bevy::ecs::system::SystemParam;
@@ -41,6 +42,7 @@ use crate::economy::{
     ResourceKind, ResourceNode, Role, Route, Stock, Target, Task, TrainVillager, Training, Unit,
     VILLAGER_COST, site_fits,
 };
+use crate::highlight::AimedNode;
 use crate::iso::{GroundPosition, Silhouette, to_ground, to_screen};
 use crate::keys::Typed;
 use crate::menu::{
@@ -824,6 +826,12 @@ impl Things<'_, '_> {
         nodes.chain(buildings)
     }
 
+    /// What a right click at `cursor` (a world point) sends the selected units to. A monster is
+    /// picked over what it stands by, the way [`clicked`] picks units first.
+    fn ordered(&self, cursor: Vec2) -> Option<Entity> {
+        clicked(cursor, self.monsters(), self.standing(), self.flat())
+    }
+
     fn flat(&self) -> impl Iterator<Item = (Entity, Vec2, Silhouette)> {
         self.farms
             .iter()
@@ -1013,8 +1021,7 @@ fn left_click(
 }
 
 /// Right button: cancels laying something out; otherwise sends the selected units to fight the
-/// monster clicked, to gather from (or build) what was clicked, or to the ground clicked. A monster is
-/// picked over what it stands by, the way [`clicked`] picks units first.
+/// monster clicked, to gather from (or build) what was clicked, or to the ground clicked.
 #[expect(
     clippy::needless_pass_by_value,
     reason = "Pointer holds Res<T>s, Bevy SystemParams; systems take them by value"
@@ -1044,8 +1051,9 @@ fn right_click(
     if villagers.is_empty() {
         return;
     }
-    let thing = clicked(cursor, things.monsters(), things.standing(), things.flat());
-    let target = thing.map_or_else(|| Target::Ground(to_ground(cursor)), Target::Thing);
+    let target = things
+        .ordered(cursor)
+        .map_or_else(|| Target::Ground(to_ground(cursor)), Target::Thing);
     orders.write(Order { villagers, target });
 }
 
@@ -1072,7 +1080,8 @@ fn cursor_at(
 }
 
 /// Picks the cursor: the plain pointer over a panel, while laying something out and with the settings
-/// open, and otherwise what [`cursor_at`] says.
+/// open, and otherwise what [`cursor_at`] says. Likewise the tree or ore node to outline: the one a
+/// right click would send the selected villagers to.
 #[expect(
     clippy::needless_pass_by_value,
     reason = "Res<T> is a Bevy SystemParam; systems take it by value, not by reference"
@@ -1082,11 +1091,20 @@ fn aim_cursor(
     placing: Res<Placing>,
     settings: Res<State<SettingsMenu>>,
     things: Clickable,
+    selected: Query<&Unit, With<Selected>>,
     mut cursor: ResMut<Cursor>,
+    mut aimed_node: ResMut<AimedNode>,
 ) {
     let on_the_world =
         *settings.get() == SettingsMenu::Closed && placing.0.is_none() && !pointer.over_ui();
-    let aimed = pointer.world().filter(|_| on_the_world).map(|at| {
+    let spot = pointer.world().filter(|_| on_the_world);
+    let gathering = selected.iter().any(|unit| unit.role == Role::Villager);
+    let node = spot
+        .filter(|_| gathering)
+        .and_then(|at| things.things.ordered(at))
+        .filter(|&thing| things.things.nodes.contains(thing));
+    aimed_node.set_if_neq(AimedNode(node));
+    let aimed = spot.map(|at| {
         let commanding = things.units.iter().any(|(_, _, selected)| selected);
         let units = things
             .units
@@ -1097,9 +1115,10 @@ fn aim_cursor(
     cursor.set_if_neq(aimed.unwrap_or_default());
 }
 
-/// The screens outside a run only ever show the plain pointer.
-fn rest_cursor(mut cursor: ResMut<Cursor>) {
+/// The screens outside a run only ever show the plain pointer, and outline nothing.
+fn rest_cursor(mut cursor: ResMut<Cursor>, mut aimed_node: ResMut<AimedNode>) {
     cursor.set_if_neq(Cursor::default());
+    aimed_node.set_if_neq(AimedNode::default());
 }
 
 #[expect(
@@ -1550,7 +1569,9 @@ fn outline(gizmos: &mut Gizmos, footprint: Footprint, colour: Color) {
 
 #[cfg(test)]
 mod tests {
+    use bevy::ecs::system::RunSystemOnce;
     use bevy::prelude::*;
+    use bevy::window::PrimaryWindow;
 
     use core::f32::consts::{FRAC_1_SQRT_2, SQRT_2};
 
@@ -1567,14 +1588,15 @@ mod tests {
     use crate::buildings::{Building, Structure};
     use crate::cursor::Cursor;
     use crate::economy::{
-        CARRY_CAPACITY, FARM_CELLS, Farm, Leg, Load, MAX_TRAINING_QUEUE, ResourceKind,
-        ResourceNode, Role, Route, Stock, Task, Training, Unit,
+        CARRY_CAPACITY, FARM_CELLS, Farm, Leg, Load, MAX_TRAINING_QUEUE, Order, ResourceKind,
+        ResourceNode, Role, Route, Stock, Target, Task, Training, Unit,
     };
-    use crate::iso::{PX_PER_M_UP, square_distance, to_screen};
+    use crate::highlight::AimedNode;
+    use crate::iso::{GroundPosition, PX_PER_M_UP, square_distance, to_screen};
     use crate::keys::Layout;
     use crate::menu::{BUTTON_BEVEL, BUTTON_PADDING, UI_PX};
     use crate::monsters::MonsterKind;
-    use crate::nav::cell_centre;
+    use crate::nav::{Footprint, cell_centre, cell_of};
     use crate::run::AppState;
     use crate::run::{BUILDING_FOOTPRINT_HALF_M, Health};
     use crate::skills::{Stat, Upgrades};
@@ -1991,6 +2013,76 @@ mod tests {
             };
             assert_eq!(at(over(grunt)), enemy);
         }
+    }
+
+    #[test]
+    fn the_tree_outlined_is_the_one_a_right_click_sends_villagers_to() {
+        let mut app = whole_game(0);
+        go_to(&mut app, AppState::InRun);
+        let world = app.world_mut();
+        let villager = world
+            .query_filtered::<Entity, With<Unit>>()
+            .iter(world)
+            .next()
+            .expect("a run starts with villagers");
+        // Two trees whose crowns overlap, clear of everything else near the middle of the view.
+        let nodes: Vec<Entity> = world
+            .query_filtered::<Entity, With<ResourceNode>>()
+            .iter(world)
+            .collect();
+        for node in nodes {
+            world.despawn(node);
+        }
+        let tree = ResourceNode {
+            kind: ResourceKind::Wood,
+            remaining: 60,
+        };
+        let middle = Vec2::new(6.0, 3.0);
+        let [_behind, in_front] = [Vec2::ZERO, Vec2::new(0.0, 2.0)].map(|by| {
+            let ground = middle + by;
+            let footprint = Footprint::cell(cell_of(ground));
+            world.spawn((tree, footprint, GroundPosition(ground))).id()
+        });
+        let (camera, transform) = world
+            .query::<(&Camera, &GlobalTransform)>()
+            .single(world)
+            .expect("one camera");
+        let over_both = to_screen(middle) + Vec2::new(0.0, 40.0);
+        let cursor = camera
+            .world_to_viewport(transform, over_both.extend(0.0))
+            .expect("in view");
+        world
+            .query_filtered::<&mut Window, With<PrimaryWindow>>()
+            .single_mut(world)
+            .expect("the game's window")
+            .set_cursor_position(Some(cursor));
+
+        let aimed = |app: &mut App| {
+            app.update();
+            app.world().resource::<AimedNode>().0
+        };
+        assert_eq!(aimed(&mut app), None, "nobody to send");
+        app.world_mut().entity_mut(villager).insert(Selected);
+        assert_eq!(aimed(&mut app), Some(in_front));
+
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Right);
+        // Input is cleared at the start of a frame, so the click is played on its own.
+        app.world_mut()
+            .run_system_once(right_click)
+            .expect("the click is played");
+        let orders = app.world().resource::<Messages<Order>>();
+        let ordered = orders.iter_current_update_messages().last();
+        assert!(
+            ordered.is_some_and(
+                |order| matches!(order.target, Target::Thing(tree) if tree == in_front)
+            ),
+            "{ordered:?}"
+        );
+
+        app.world_mut().resource_mut::<Placing>().0 = Some(Plan::Farm);
+        assert_eq!(aimed(&mut app), None, "a right click would cancel the farm");
     }
 
     #[test]
