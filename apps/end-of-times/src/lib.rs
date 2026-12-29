@@ -10,6 +10,7 @@ mod crowd;
 mod cursor;
 mod economy;
 mod health_bar;
+mod highlight;
 mod hud;
 mod iso;
 mod keys;
@@ -36,6 +37,7 @@ use camera::CameraPlugin;
 use control::ControlPlugin;
 use cursor::CursorPlugin;
 use health_bar::HealthBarPlugin;
+use highlight::HighlightPlugin;
 use hud::HudPlugin;
 use keys::{KeysPlugin, Layout};
 use menu::MenuPlugin;
@@ -105,6 +107,7 @@ fn add_screens(app: &mut App) {
         SkillScreenPlugin,
         WorldPlugin,
         XrayPlugin,
+        HighlightPlugin,
         HudPlugin,
         BossBarPlugin,
         HealthBarPlugin,
