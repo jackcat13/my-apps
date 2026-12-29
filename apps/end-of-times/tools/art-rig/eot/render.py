@@ -56,7 +56,10 @@ def classify(rgba: np.ndarray, markers: bool = True) -> np.ndarray:
     candidates = palette.as_array()
     extra = [MARK_LIT, MARK_SHADOW] if markers else []
     table = np.concatenate([candidates, np.array(extra, dtype=np.float32).reshape(-1, 3)])
-    flat = rgb.reshape(-1, 3)
+    every = rgb.reshape(-1, 3)
+    # Toon renders are long runs of one flat colour: match each run once, not each pixel.
+    starts = np.flatnonzero(np.r_[True, np.any(every[1:] != every[:-1], axis=1)])
+    flat = every[starts]
     best = np.zeros(flat.shape[0], dtype=np.int32)
     best_d = np.full(flat.shape[0], np.inf, dtype=np.float32)
     for i, colour in enumerate(table):
@@ -64,7 +67,7 @@ def classify(rgba: np.ndarray, markers: bool = True) -> np.ndarray:
         closer = d < best_d
         best[closer] = i
         best_d[closer] = d[closer]
-    out = best.reshape(alpha.shape)
+    out = np.repeat(best, np.diff(np.r_[starts, len(every)])).reshape(alpha.shape)
     n = len(candidates)
     if markers:
         out = np.where(out == n, LIT_GROUND, out)

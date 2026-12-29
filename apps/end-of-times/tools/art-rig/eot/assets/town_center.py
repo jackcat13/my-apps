@@ -30,15 +30,12 @@ from .. import mesh, render, scene, sheet, toon
 from . import ground
 
 NAME = "town_center"
-SPRITE = "assets/images/world/town_center.png"
-GROUND_LAYER = "assets/images/world/town_center_ground.png"
 FLAME = "assets/images/world/torch_flame.png"
-MANIFEST = "assets/images/world/town_center.ron"
 
 CANVAS = (560, 400)
 ORIGIN = (280, 250)
 """Render area and the pixel corner the world origin lands on: room for the roof above and the
-torch pools and moon shadow around."""
+torch pools and moon shadow around. A taller building asks ``bake_village`` for headroom."""
 
 # -- dimensions (metres) ------------------------------------------------------------------------
 # The hall fills the back corner (-X, +Y: up the screen) and turns its -Y and +X walls to the
@@ -304,7 +301,7 @@ def glow_material(name: str, stops: list[tuple[float, str]], axis: str = "Z", lo
 M_STONE, M_YARD, M_DAUB, M_LOG, M_THATCH, M_HIDE, M_BONE, M_HEARTH, M_EMBERS, M_VOID, M_CLOTH = range(11)
 
 
-def _materials() -> list[bpy.types.Material]:
+def materials() -> list[bpy.types.Material]:
     return [
         stone_material("fieldstone", (0.42, 0.25), 0.05, 0.12, fire_scale=1.0),  # lit like the ground
         patchy_material("yard", YARD, 1.7, YARD_FIRE_SCALE),
@@ -320,28 +317,28 @@ def _materials() -> list[bpy.types.Material]:
     ]
 
 
-def _rigid(_u: float) -> dict[str, float]:
+def rigid(_u: float) -> dict[str, float]:
     return {}
 
 
-def _pole(b: mesh.Body, path: Sequence[Sequence[float]], radius: float, tip: str = "flat") -> None:
+def pole(b: mesh.Body, path: Sequence[Sequence[float]], radius: float, tip: str = "flat") -> None:
     """A roughly hewn pole, a little thinner at its far end."""
     vertical = abs(path[-1][2] - path[0][2]) > 0.8 * math.dist(path[0], path[-1])
     radii = [radius * (1.0 - 0.2 * i / (len(path) - 1)) for i in range(len(path))]
-    b.tube(path, radii, material=M_LOG, weights=_rigid, segments=8, samples=3, up=(1.0, 0.0, 0.0) if vertical else (0.0, 0.0, 1.0), caps=("flat", tip))
+    b.tube(path, radii, material=M_LOG, weights=rigid, segments=8, samples=3, up=(1.0, 0.0, 0.0) if vertical else (0.0, 0.0, 1.0), caps=("flat", tip))
 
 
-def _straw_roll(b: mesh.Body, start: Vector, end: Vector, radius: float) -> None:
+def straw_roll(b: mesh.Body, start: Vector, end: Vector, radius: float) -> None:
     """A roll of straw bound over a ridge or a hip, sagging a little."""
-    b.tube([start, (start + end) / 2 - Vector((0.0, 0.0, 0.03)), end], [radius] * 3, material=M_HIDE, weights=_rigid, segments=8)
+    b.tube([start, (start + end) / 2 - Vector((0.0, 0.0, 0.03)), end], [radius] * 3, material=M_HIDE, weights=rigid, segments=8)
 
 
-def _seat(b: mesh.Body, start: tuple[float, float], end: tuple[float, float]) -> None:
+def seat(b: mesh.Body, start: tuple[float, float], end: tuple[float, float]) -> None:
     """A log to sit on."""
-    b.tube([(*start, FLOOR_Z + 0.13), (*end, FLOOR_Z + 0.13)], [0.14, 0.13], material=M_LOG, weights=_rigid, segments=8, caps=("flat", "flat"))
+    b.tube([(*start, FLOOR_Z + 0.13), (*end, FLOOR_Z + 0.13)], [0.14, 0.13], material=M_LOG, weights=rigid, segments=8, caps=("flat", "flat"))
 
 
-def _thatch(s: mesh.Solid, underside: Sequence[Sequence[float]], thickness: float) -> None:
+def roof_plane(s: mesh.Solid, underside: Sequence[Sequence[float]], thickness: float, cover: int = M_THATCH) -> None:
     """One roof plane, laid on its ``underside``: the two ends of its eave, then its top (one point
     for a hip's triangle, two for a slope)."""
     under = [Vector(p) for p in underside]
@@ -349,52 +346,52 @@ def _thatch(s: mesh.Solid, underside: Sequence[Sequence[float]], thickness: floa
     if up.z < 0.0:
         up = -up
     over = [p + up * thickness for p in under]
-    s.poly(over, M_THATCH, up)
+    s.poly(over, cover, up)
     s.poly(under, M_VOID, -up)
     middle = sum(under, Vector()) / len(under)
     for i, j in ((0, 1), (1, 2), (len(under) - 1, 0)):  # every edge but the ridge
-        s.poly([under[i], under[j], over[j], over[i]], M_THATCH, (under[i] + under[j]) / 2 - middle)
+        s.poly([under[i], under[j], over[j], over[i]], cover, (under[i] + under[j]) / 2 - middle)
 
 
-def _platform(s: mesh.Solid) -> None:
+def platform(s: mesh.Solid) -> None:
     s.frustum(0.0, FLOOR_Z, FOOTPRINT_HALF, PLATFORM_TOP_HALF, M_STONE, top=False)
     s.quad_z(FLOOR_Z, -PLATFORM_TOP_HALF, PLATFORM_TOP_HALF, -PLATFORM_TOP_HALF, PLATFORM_TOP_HALF, M_YARD)
 
 
-def _hall(s: mesh.Solid, b: mesh.Body) -> None:
+def hall(s: mesh.Solid, b: mesh.Body) -> None:
     (x0, x1), (y0, y1) = HALL_X, HALL_Y
     s.box((x0, y0, FLOOR_Z), (x1, y1, WALL_Z), M_DAUB, skip="bt")
     # Posts sunk at the corners in view, and a wall plate over each wall on the square.
     for x, y in ((x0, y0), (x1, y0), (x1, y1)):
-        _pole(b, [(x, y, FLOOR_Z), (x, y, WALL_Z + 0.05)], 0.11)
-    _pole(b, [(x0 - 0.2, y0 - 0.06, WALL_Z - 0.05), (x1 + 0.25, y0 - 0.06, WALL_Z - 0.05)], 0.09)
-    _pole(b, [(x1 + 0.06, y0 - 0.25, WALL_Z - 0.05), (x1 + 0.06, y1 + 0.2, WALL_Z - 0.05)], 0.09)
-    _doorway(s, b, lambda along, out, z: (x1 - along, y0 - out, z), (0.0, -1.0, 0.0))
-    _doorway(s, b, lambda along, out, z: (x1 + out, y0 + along, z), (1.0, 0.0, 0.0))
+        pole(b, [(x, y, FLOOR_Z), (x, y, WALL_Z + 0.05)], 0.11)
+    pole(b, [(x0 - 0.2, y0 - 0.06, WALL_Z - 0.05), (x1 + 0.25, y0 - 0.06, WALL_Z - 0.05)], 0.09)
+    pole(b, [(x1 + 0.06, y0 - 0.25, WALL_Z - 0.05), (x1 + 0.06, y1 + 0.2, WALL_Z - 0.05)], 0.09)
+    doorway(s, b, lambda along, out, z: (x1 - along, y0 - out, z), (0.0, -1.0, 0.0))
+    doorway(s, b, lambda along, out, z: (x1 + out, y0 + along, z), (1.0, 0.0, 0.0))
     # The hipped roof: two slopes, two triangles, and straw rolls over the joints in view.
     over, eave = HALL_EAVE
     left, right, front, back = x0 - over, x1 + over, y0 - over, y1 + over
     cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
     ends = Vector((cx - RIDGE_HALF, cy, RIDGE_Z)), Vector((cx + RIDGE_HALF, cy, RIDGE_Z))
-    _thatch(s, [(left, front, eave), (right, front, eave), ends[1], ends[0]], HALL_THATCH)
-    _thatch(s, [(right, back, eave), (left, back, eave), ends[0], ends[1]], HALL_THATCH)
-    _thatch(s, [(right, front, eave), (right, back, eave), ends[1]], HALL_THATCH)
-    _thatch(s, [(left, back, eave), (left, front, eave), ends[0]], HALL_THATCH)
+    roof_plane(s, [(left, front, eave), (right, front, eave), ends[1], ends[0]], HALL_THATCH)
+    roof_plane(s, [(right, back, eave), (left, back, eave), ends[0], ends[1]], HALL_THATCH)
+    roof_plane(s, [(right, front, eave), (right, back, eave), ends[1]], HALL_THATCH)
+    roof_plane(s, [(left, back, eave), (left, front, eave), ends[0]], HALL_THATCH)
     lift = Vector((0.0, 0.0, HALL_THATCH))
     for corner, end in (((right, front, eave), ends[1]), ((left, front, eave), ends[0]), ((right, back, eave), ends[1])):
-        _straw_roll(b, Vector(corner) + lift, end + lift, 0.12)
+        straw_roll(b, Vector(corner) + lift, end + lift, 0.12)
     past = Vector((0.2, 0.0, 0.0))
-    _straw_roll(b, ends[0] + lift * 1.3 - past, ends[1] + lift * 1.3 + past, 0.17)
+    straw_roll(b, ends[0] + lift * 1.3 - past, ends[1] + lift * 1.3 + past, 0.17)
     # Poles crossed at each end of the ridge, like horns.
     for end, sign in zip(ends, (-1.0, 1.0), strict=True):
         for side in (-1.0, 1.0):
-            _pole(b, [(end.x, end.y - side * 0.3, RIDGE_Z - 0.1), (end.x + sign * 0.06, end.y + side * 0.28, RIDGE_Z + HORN_Z)], 0.06, tip="point")
+            pole(b, [(end.x, end.y - side * 0.3, RIDGE_Z - 0.1), (end.x + sign * 0.06, end.y + side * 0.28, RIDGE_Z + HORN_Z)], 0.06, tip="point")
 
 
 Place = Callable[[float, float, float], tuple[float, float, float]]
 
 
-def _doorway(s: mesh.Solid, b: mesh.Body, at: Place, outward: tuple[float, float, float]) -> None:
+def doorway(s: mesh.Solid, b: mesh.Body, at: Place, outward: tuple[float, float, float]) -> None:
     """A doorway onto the square, firelit from within, a hide tied back across it. ``at`` places a
     point by its distance along the wall from the hall's corner, out from the wall, and height."""
     near, far = DOOR_FROM_CORNER
@@ -404,69 +401,69 @@ def _doorway(s: mesh.Solid, b: mesh.Body, at: Place, outward: tuple[float, float
     hide = ((0.0, DOOR_Z), (0.58, DOOR_Z), (0.22, 1.1), (0.14, 0.5), (0.0, 0.45))
     s.poly([at(jamb + across * along, 0.05, z) for along, z in hide], M_HIDE, outward)
     for along in (near - 0.04, far + 0.04):
-        _pole(b, [at(along, 0.05, FLOOR_Z), at(along, 0.05, DOOR_Z + 0.1)], 0.065)
-    _pole(b, [at(near - 0.18, 0.08, DOOR_Z + 0.04), at(far + 0.17, 0.08, DOOR_Z + 0.04)], 0.07)
+        pole(b, [at(along, 0.05, FLOOR_Z), at(along, 0.05, DOOR_Z + 0.1)], 0.065)
+    pole(b, [at(near - 0.18, 0.08, DOOR_Z + 0.04), at(far + 0.17, 0.08, DOOR_Z + 0.04)], 0.07)
 
 
-def _shed(s: mesh.Solid, b: mesh.Body, at: Place) -> None:
+def shed(s: mesh.Solid, b: mesh.Body, at: Place, cover: int = M_THATCH, ridge_cover: int = M_HIDE) -> None:
     """An open shed: a thatched gable on posts, running into the hall. ``at`` places a point given
     across the shed, along it (its open gable first) and up."""
     (u0, u1), (v0, v1) = SHED_ACROSS, SHED_ALONG
     middle = (u0 + u1) / 2
     for wall, sign in ((u0, -1.0), (u1, 1.0)):
         eave = wall + sign * SHED_EAVE_OUT
-        _thatch(s, [at(eave, v0 - 0.12, SHED_EAVE_Z), at(eave, v1, SHED_EAVE_Z), at(middle, v1, SHED_RIDGE_Z), at(middle, v0 - 0.12, SHED_RIDGE_Z)], SHED_THATCH)
+        roof_plane(s, [at(eave, v0 - 0.12, SHED_EAVE_Z), at(eave, v1, SHED_EAVE_Z), at(middle, v1, SHED_RIDGE_Z), at(middle, v0 - 0.12, SHED_RIDGE_Z)], SHED_THATCH, cover)
         for v in (v0 + 0.12, (v0 + v1) / 2 - 0.1):
-            _pole(b, [at(wall, v, FLOOR_Z), at(wall, v, SHED_EAVE_Z + 0.22)], 0.085)
-        _pole(b, [at(wall, v0 - 0.1, SHED_EAVE_Z + 0.16), at(wall, v1, SHED_EAVE_Z + 0.16)], 0.07)
+            pole(b, [at(wall, v, FLOOR_Z), at(wall, v, SHED_EAVE_Z + 0.22)], 0.085)
+        pole(b, [at(wall, v0 - 0.1, SHED_EAVE_Z + 0.16), at(wall, v1, SHED_EAVE_Z + 0.16)], 0.07)
         # The gable's rafters run on past the ridge and cross above it.
         foot, tip = at(wall + sign * 0.26, v0 - 0.16, SHED_EAVE_Z + 0.02), at(middle - sign * 0.28, v0 - 0.16, SHED_RIDGE_Z + 0.4)
-        _pole(b, [foot, tip], 0.07, tip="point")
-    _pole(b, [at(u0 - 0.1, v0 + 0.02, SHED_EAVE_Z + 0.2), at(u1 + 0.1, v0 + 0.02, SHED_EAVE_Z + 0.2)], 0.07)
+        pole(b, [foot, tip], 0.07, tip="point")
+    pole(b, [at(u0 - 0.1, v0 + 0.02, SHED_EAVE_Z + 0.2), at(u1 + 0.1, v0 + 0.02, SHED_EAVE_Z + 0.2)], 0.07)
     ridge = SHED_RIDGE_Z + 0.22
-    b.tube([at(middle, v0 - 0.1, ridge), at(middle, v1, ridge)], [0.13, 0.13], material=M_HIDE, weights=_rigid, segments=8)
+    b.tube([at(middle, v0 - 0.1, ridge), at(middle, v1, ridge)], [0.13, 0.13], material=ridge_cover, weights=rigid, segments=8)
 
 
-def _stores(b: mesh.Body) -> None:
+def stores(b: mesh.Body) -> None:
     """What villagers bring back: sacks and baskets in the food shed, cut logs in the timber shed."""
     for x, y, r in ((-2.2, -1.2, 0.28), (-1.75, -0.95, 0.3), (-2.25, -0.7, 0.26)):
         b.ellipsoid((x, y, FLOOR_Z + r * 0.85), (r, r * 0.9, r), material=M_HIDE, weights={}, segments=10, rings=6)
         b.ellipsoid((x, y, FLOOR_Z + r * 1.85), (r * 0.3, r * 0.3, r * 0.25), material=M_HIDE, weights={}, segments=6, rings=4)
     for x, y, r, h in ((-1.45, -2.0, 0.24, 0.4), (-2.05, -2.05, 0.27, 0.4), (-1.35, -1.45, 0.2, 0.32)):
         top = FLOOR_Z + h
-        b.tube([(x, y, FLOOR_Z), (x, y, top)], [r * 0.75, r], material=M_THATCH, weights=_rigid, segments=10, up=(1.0, 0.0, 0.0), caps=("flat", "flat"))
+        b.tube([(x, y, FLOOR_Z), (x, y, top)], [r * 0.75, r], material=M_THATCH, weights=rigid, segments=10, up=(1.0, 0.0, 0.0), caps=("flat", "flat"))
         b.ellipsoid((x, y, top), (r * 0.86, r * 0.86, r * 0.45), material=M_YARD, weights={}, segments=8, rings=4, smooth=False)
     for row, count in enumerate((4, 3, 2)):
         for k in range(count):
             y, z = 1.35 + 0.26 * k + 0.13 * row, FLOOR_Z + 0.13 + 0.225 * row
-            b.tube([(1.2, y, z), (2.45, y, z)], [0.125, 0.125], material=M_LOG, weights=_rigid, segments=8, caps=("flat", "flat"))
+            b.tube([(1.2, y, z), (2.45, y, z)], [0.125, 0.125], material=M_LOG, weights=rigid, segments=8, caps=("flat", "flat"))
             b.ellipsoid((2.45, y, z), (0.085, 0.085, 0.085), material=M_HIDE, weights={}, segments=8, rings=4)
 
 
-def _square(s: mesh.Solid, b: mesh.Body) -> None:
+def square(s: mesh.Solid, b: mesh.Body) -> None:
     hx, hy = HEARTH
-    _seat(b, (hx - 1.05, hy - 0.45), (hx - 0.95, hy + 0.35))
-    _seat(b, (hx - 0.35, hy + 1.05), (hx + 0.45, hy + 0.95))
+    seat(b, (hx - 1.05, hy - 0.45), (hx - 0.95, hy + 0.35))
+    seat(b, (hx - 0.35, hy + 1.05), (hx + 0.45, hy + 0.95))
     # The totem: a tall carved post, a horned skull on top and the village's banner below it.
     tx, ty = TOTEM
     rail = TOTEM_Z - 0.4
-    _pole(b, [(tx, ty, 0.1), (tx, ty, TOTEM_Z)], 0.12)
+    pole(b, [(tx, ty, 0.1), (tx, ty, TOTEM_Z)], 0.12)
     for z in (0.95, 1.3):
         b.ellipsoid((tx, ty, z), (0.17, 0.17, 0.07), material=M_HIDE, weights={}, segments=8, rings=4)
-    _pole(b, [(tx - 0.42, ty - 0.02, rail), (tx + 0.42, ty - 0.02, rail)], 0.05)
+    pole(b, [(tx - 0.42, ty - 0.02, rail), (tx + 0.42, ty - 0.02, rail)], 0.05)
     b.ellipsoid((tx, ty - 0.08, TOTEM_Z + 0.1), (0.13, 0.16, 0.17), material=M_BONE, weights={}, segments=8, rings=6)
     for sign in (-1.0, 1.0):
         horn = [(tx + sign * dx, ty - 0.08, TOTEM_Z + 0.1 + dz) for dx, dz in ((0.1, 0.07), (0.34, 0.12), (0.4, 0.43))]
-        b.tube(horn, [0.06, 0.05, 0.0], material=M_BONE, weights=_rigid, segments=6, caps=("flat", "point"))
+        b.tube(horn, [0.06, 0.05, 0.0], material=M_BONE, weights=rigid, segments=6, caps=("flat", "point"))
     y = ty - 0.14
     s.poly([(tx - 0.3, y, rail - 0.02), (tx + 0.3, y, rail - 0.02), (tx + 0.3, y, rail - 0.75), (tx, y, rail - 0.95), (tx - 0.3, y, rail - 0.75)], M_CLOTH, (0.0, -1.0, 0.0))
 
 
-def _fires(b: mesh.Body) -> None:
+def fires(b: mesh.Body) -> None:
     """Torch posts, and the campfire's ring of stones, crossed logs and embers."""
     for x, y in TORCHES:
-        _pole(b, [(x, y, FLOOR_Z), (x, y, TORCH_Z - 0.18)], 0.055)
-        b.tube([(x, y, TORCH_Z - 0.24), (x, y, TORCH_Z)], [0.06, 0.1], material=M_HIDE, weights=_rigid, segments=8, up=(1.0, 0.0, 0.0), caps=("flat", "flat"))
+        pole(b, [(x, y, FLOOR_Z), (x, y, TORCH_Z - 0.18)], 0.055)
+        b.tube([(x, y, TORCH_Z - 0.24), (x, y, TORCH_Z)], [0.06, 0.1], material=M_HIDE, weights=rigid, segments=8, up=(1.0, 0.0, 0.0), caps=("flat", "flat"))
     (hx, hy), r = HEARTH, HEARTH_RADIUS
     for k in range(11):
         a = math.tau * k / 11
@@ -475,7 +472,7 @@ def _fires(b: mesh.Body) -> None:
     for k in range(3):
         a = math.pi * k / 3 + 0.3
         dx, dy = 0.36 * math.cos(a), 0.36 * math.sin(a)
-        _pole(b, [(hx - dx, hy - dy, FLOOR_Z + 0.06), (hx + dx, hy + dy, FLOOR_Z + 0.18)], 0.055)
+        pole(b, [(hx - dx, hy - dy, FLOOR_Z + 0.06), (hx + dx, hy + dy, FLOOR_Z + 0.18)], 0.055)
 
 
 def flame_places() -> list[Vector]:
@@ -487,18 +484,18 @@ def flame_places() -> list[Vector]:
 def building() -> tuple[list[bpy.types.Object], list[bpy.types.Object]]:
     """Build the town center. Returns (shadow-casting parts, fires): torch posts and hearth sit
     right by their own flame, so they cast no shadow (theirs would swallow the firelight)."""
-    materials = _materials()
-    solid, poles, fires = mesh.Solid(), mesh.Body(), mesh.Body()
-    _platform(solid)
-    _hall(solid, poles)
-    _shed(solid, poles, lambda u, v, z: (u, v, z))
-    _shed(solid, poles, lambda u, v, z: (-v, -u, z))
-    _stores(poles)
-    _square(solid, poles)
-    _fires(fires)
-    hearths = fires.build("fires", materials)
+    mats = materials()
+    solid, poles, burning = mesh.Solid(), mesh.Body(), mesh.Body()
+    platform(solid)
+    hall(solid, poles)
+    shed(solid, poles, lambda u, v, z: (u, v, z))
+    shed(solid, poles, lambda u, v, z: (-v, -u, z))
+    stores(poles)
+    square(solid, poles)
+    fires(burning)
+    hearths = burning.build("fires", mats)
     hearths.visible_shadow = False
-    return [solid.build("town_center", materials), poles.build("frame", materials)], [hearths]
+    return [solid.build("town_center", mats), poles.build("frame", mats)], [hearths]
 
 
 def lights(sc: bpy.types.Scene) -> list[bpy.types.Object]:
@@ -567,19 +564,23 @@ def bake_flame(app_dir: Path) -> tuple[np.ndarray, dict]:
 # -- bake ---------------------------------------------------------------------------------------
 
 
-def _canvas_ranges() -> tuple[tuple[float, float], tuple[float, float]]:
+def _canvas_ranges(headroom: int) -> tuple[tuple[float, float], tuple[float, float]]:
     """The ground (u, v) range the canvas shows, in metres."""
-    (w, h), (ox, oy) = CANVAS, ORIGIN
+    (w, h), (ox, oy) = (CANVAS[0], CANVAS[1] + headroom), (ORIGIN[0], ORIGIN[1] + headroom)
     return (-ox / scene.PPM, (w - ox) / scene.PPM), (-oy * 2.0 / scene.PPM, (h - oy) * 2.0 / scene.PPM)
 
 
-def build() -> tuple[bpy.types.Scene, dict[str, list[bpy.types.Object]]]:
+Building = Callable[[], tuple[list[bpy.types.Object], list[bpy.types.Object]]]
+"""Builds a Town center's (shadow-casting parts, fires), as ``building`` does."""
+
+
+def build(village: Building, headroom: int = 0) -> tuple[bpy.types.Scene, dict[str, list[bpy.types.Object]]]:
     sc = scene.reset()
     scene.moonlight(sc, contact_shadow=False)
-    u_range, v_range = _canvas_ranges()
-    parts, fires = building()
+    u_range, v_range = _canvas_ranges(headroom)
+    parts, burning = village()
     soil = [ground.ground_plane(sc, u_range, v_range), *ground.props(sc, u_range, v_range)]
-    return sc, {"building": parts, "fires": fires, "ground": soil, "lights": lights(sc)}
+    return sc, {"building": parts, "fires": burning, "ground": soil, "lights": lights(sc)}
 
 
 def _show(objects: list[bpy.types.Object], camera: bool | None = None, render_on: bool | None = None) -> None:
@@ -596,7 +597,7 @@ def _crop(indices: np.ndarray, origin: tuple[int, int]) -> tuple[np.ndarray, tup
     return rgba[y0:y1, x0:x1], (origin[0] - x0, origin[1] - y0)
 
 
-def _tile_check(plain: np.ndarray, app_dir: Path) -> None:
+def _tile_check(plain: np.ndarray, origin: tuple[int, int], app_dir: Path) -> None:
     """The ground without the building must be the ground tile itself, on the same pixel grid."""
     tile_path = app_dir / ground.OUTPUT
     if not tile_path.exists():
@@ -604,8 +605,8 @@ def _tile_check(plain: np.ndarray, app_dir: Path) -> None:
         return
     tile = render.read_png(tile_path)
     h, w = plain.shape
-    ys = (np.arange(h) - ORIGIN[1]) % ground.TILE_PX[1]
-    xs = (np.arange(w) - ORIGIN[0]) % ground.TILE_PX[0]
+    ys = (np.arange(h) - origin[1]) % ground.TILE_PX[1]
+    xs = (np.arange(w) - origin[0]) % ground.TILE_PX[0]
     expected = tile[ys[:, None], xs[None, :], :3]
     got = render.to_rgba(plain)[..., :3]
     wrong = int(np.any(expected != got, axis=2).sum())
@@ -614,10 +615,10 @@ def _tile_check(plain: np.ndarray, app_dir: Path) -> None:
         raise SystemExit("[eot] the building's ground does not line up with the ground tile")
 
 
-def _manifest(sprite: tuple[np.ndarray, tuple[int, int]], layer: tuple[np.ndarray, tuple[int, int]]) -> str:
+def _manifest(name: str, sprite: tuple[np.ndarray, tuple[int, int]], layer: tuple[np.ndarray, tuple[int, int]]) -> str:
     flames = [scene.project(place) for place in flame_places()]
     lines = [
-        "// Generated by tools/art-rig/bake.py (town_center). Do not edit: re-run the bake.",
+        f"// Generated by tools/art-rig/bake.py ({name}). Do not edit: re-run the bake.",
         "// Pixel origins are where the building's centre (world origin) falls, from each image's",
         "// top-left; flame offsets are from that centre, in pixels, x right and y down.",
         "(",
@@ -630,12 +631,18 @@ def _manifest(sprite: tuple[np.ndarray, tuple[int, int]], layer: tuple[np.ndarra
     return "\n".join(lines)
 
 
-def bake(app_dir: Path, cache: Path, save_blend: bool) -> None:
-    sc, groups = build()
+def bake_village(name: str, village: Building, app_dir: Path, cache: Path, save_blend: bool, headroom: int = 0) -> None:
+    """Bake one age's Town center: its sprite, ground layer and manifest, all named ``name``. ``headroom`` adds
+    pixels above the canvas."""
+    width, height = CANVAS[0], CANVAS[1] + headroom
+    origin = (ORIGIN[0], ORIGIN[1] + headroom)
+    world = app_dir / "assets/images/world"
+    sprite_path, layer_path, manifest_path = world / f"{name}.png", world / f"{name}_ground.png", world / f"{name}.ron"
+    sc, groups = build(village, headroom)
     if save_blend:
         cache.mkdir(parents=True, exist_ok=True)
-        bpy.ops.wm.save_as_mainfile(filepath=str(cache / f"{NAME}.blend"), check_existing=False)
-    scene.iso_camera(sc, *CANVAS, ORIGIN, render.SUPERSAMPLE)
+        bpy.ops.wm.save_as_mainfile(filepath=str(cache / f"{name}.blend"), check_existing=False)
+    scene.iso_camera(sc, width, height, origin, render.SUPERSAMPLE)
     # 1. The building alone, lit by moon and torches.
     _show(groups["ground"], camera=False)
     sprite = render.downsample(render.classify(render.render(sc), markers=False), SPRITE_VOTE)
@@ -647,13 +654,13 @@ def bake(app_dir: Path, cache: Path, save_blend: bool) -> None:
     # 3. The ground with no building and no fire: the plain tile.
     _show(groups["building"] + groups["fires"] + groups["lights"], render_on=False)
     plain = render.downsample(render.classify(render.render(sc), markers=False), ground.VOTE)
-    _tile_check(plain, app_dir)
+    _tile_check(plain, origin, app_dir)
     layer = np.where((lit != plain) & (sprite < 0), lit, render.TRANSPARENT)
-    sprite_img, layer_img = _crop(sprite, ORIGIN), _crop(layer, ORIGIN)
-    render.write_png(app_dir / SPRITE, sprite_img[0])
-    render.write_png(app_dir / GROUND_LAYER, layer_img[0])
-    (app_dir / MANIFEST).write_text(_manifest(sprite_img, layer_img), encoding="utf-8")
-    print(f"[eot] wrote {app_dir / SPRITE} {sprite_img[0].shape[1]}x{sprite_img[0].shape[0]}, {app_dir / GROUND_LAYER} {layer_img[0].shape[1]}x{layer_img[0].shape[0]}, {app_dir / MANIFEST}")
+    sprite_img, layer_img = _crop(sprite, origin), _crop(layer, origin)
+    render.write_png(sprite_path, sprite_img[0])
+    render.write_png(layer_path, layer_img[0])
+    manifest_path.write_text(_manifest(name, sprite_img, layer_img), encoding="utf-8")
+    print(f"[eot] wrote {sprite_path} {sprite_img[0].shape[1]}x{sprite_img[0].shape[0]}, {layer_path} {layer_img[0].shape[1]}x{layer_img[0].shape[0]}, {manifest_path}")
     flame, flame_manifest = bake_flame(app_dir)
     # Preview: the whole scene composed as the game draws it, flames on their first frame.
     composed = render.to_rgba(plain)
@@ -662,7 +669,11 @@ def bake(app_dir: Path, cache: Path, save_blend: bool) -> None:
     fw, fh = flame_manifest["frame_width"], flame_manifest["frame_height"]
     fx, fy = flame_manifest["origin"]
     for tx, ty in (scene.project(place) for place in flame_places()):
-        x0, y0 = ORIGIN[0] + round(tx) - fx, ORIGIN[1] + round(ty) - fy
+        x0, y0 = origin[0] + round(tx) - fx, origin[1] + round(ty) - fy
         region = composed[y0 : y0 + fh, x0 : x0 + fw]
         composed[y0 : y0 + fh, x0 : x0 + fw] = np.where(flame[:, :fw, 3:4] > 0, flame[:, :fw], region)
-    render.write_png(cache / "preview" / f"{NAME}.png", render.upscale(composed, 2))
+    render.write_png(cache / "preview" / f"{name}.png", render.upscale(composed, 2))
+
+
+def bake(app_dir: Path, cache: Path, save_blend: bool) -> None:
+    bake_village(NAME, building, app_dir, cache, save_blend)

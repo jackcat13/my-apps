@@ -1,7 +1,7 @@
-//! Shows units through whatever stands in front of them. A villager or grunt that walks behind a
-//! tree, an ore heap or the Town center would otherwise vanish; while most of it is hidden, a
-//! silhouette of it draws over everything: villagers in ember, grunts in essence (their eyes'
-//! colour), so friend and foe still read apart.
+//! Shows units through whatever stands in front of them. A unit or monster that walks behind
+//! a tree, an ore heap, the Town center, a building or a boss would otherwise vanish; while most of it is
+//! hidden, a silhouette of it draws over everything: units in ember, monsters in essence (their eyes'
+//! colour), so friend and foe still read apart. Bosses tower over all of it and need none.
 //!
 //! The silhouette is the unit's own frame with every solid pixel on a checkerboard set to white
 //! and every other pixel cleared (the half-transparent contact shadow included), tinted by the
@@ -21,11 +21,13 @@ use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 use bevy::sprite::Anchor;
 
-use crate::economy::{ResourceNode, Villager};
+use crate::buildings::Building;
+use crate::economy::{ResourceNode, Unit};
 use crate::iso::{GroundPosition, to_ground};
+use crate::monsters::Enemy;
 use crate::nav::{MAP_CELLS, cell_of};
 use crate::palette::{EMBER4, ESSENCE3};
-use crate::run::{Enemy, Fallen, TownCenter};
+use crate::run::{Fallen, TownCenter};
 
 /// Where silhouettes draw: above every sprite on the ground (`iso::depth` keeps those within a
 /// few units of 0) and below the HUD's markers (`hud::MARKER_Z`).
@@ -38,9 +40,9 @@ const HIDDEN_SHARE: f32 = 0.4;
 const SAMPLE_STEP_PX: usize = 3;
 /// How far from a unit, in screen pixels, a resource node can stand and still be drawn over it:
 /// a tree reaches 127 px above its base and 60 px to one side (`trees.atlas.ron`), and a unit's
-/// frame 12 px below its feet and 42 px to either side (`grunt.atlas.ron`).
-const REACH_UP_PX: f32 = 150.0;
-const REACH_SIDE_PX: f32 = 110.0;
+/// frame 38 px below its feet and 77 px to either side (`fighter.atlas.ron`, its spear lowered).
+const REACH_UP_PX: f32 = 170.0;
+const REACH_SIDE_PX: f32 = 140.0;
 /// A solid pixel, as the bake writes it: the contact shadow is half transparent.
 const SOLID: u8 = u8::MAX;
 
@@ -143,8 +145,14 @@ fn cells_in_reach(screen: Vec2) -> impl Iterator<Item = IVec2> {
     (min.y..=max.y).flat_map(move |y| (min.x..=max.x).map(move |x| IVec2::new(x, y)))
 }
 
-type NewUnit = (Entity, &'static Sprite, &'static Anchor, Has<Villager>);
-type NewlyDressed = (Added<Sprite>, Or<(With<Villager>, With<Enemy>)>);
+type NewUnit = (
+    Entity,
+    &'static Sprite,
+    &'static Anchor,
+    Has<Unit>,
+    Option<&'static Enemy>,
+);
+type NewlyDressed = (Added<Sprite>, Or<(With<Unit>, With<Enemy>)>);
 type SpriteData = (&'static Sprite, &'static Anchor, &'static Transform);
 type UnitData = (
     &'static Sprite,
@@ -153,13 +161,29 @@ type UnitData = (
     &'static Children,
     Has<Fallen>,
 );
+/// What might hide a unit besides the resource nodes: see [`towers`].
+type WallData = (
+    &'static Sprite,
+    &'static Anchor,
+    &'static Transform,
+    Option<&'static Enemy>,
+);
+type Standing = (
+    Or<(With<TownCenter>, With<Building>, With<Enemy>)>,
+    Without<Ghost>,
+);
 type GhostData = (
     &'static mut Sprite,
     &'static mut Transform,
     &'static mut Visibility,
 );
 
-/// Gives each newly dressed villager and grunt its silhouette, hidden until needed.
+/// Whether `enemy` is a boss: big enough to hide units behind it, and too big to be hidden itself.
+fn towers(enemy: &Enemy) -> bool {
+    enemy.kind.is_boss()
+}
+
+/// Gives each newly dressed unit and monster its silhouette, hidden until needed. A boss gets none.
 #[expect(
     clippy::needless_pass_by_value,
     reason = "Res<T> is a Bevy SystemParam; systems take it by value, not by reference"
@@ -170,7 +194,10 @@ fn add_ghosts(
     images: Res<Assets<Image>>,
     units: Query<NewUnit, NewlyDressed>,
 ) {
-    for (unit, sprite, anchor, villager) in &units {
+    for (unit, sprite, anchor, villager, enemy) in &units {
+        if enemy.is_some_and(towers) {
+            continue;
+        }
         let tint = if villager { EMBER4 } else { ESSENCE3 };
         commands.entity(unit).with_child((
             Ghost,
@@ -362,14 +389,16 @@ fn show_ghosts(
     cells: Res<NodeCells>,
     units: Query<UnitData, Without<Ghost>>,
     nodes: Query<SpriteData, (With<ResourceNode>, Without<Ghost>)>,
-    buildings: Query<SpriteData, (With<TownCenter>, Without<Ghost>)>,
+    standing: Query<WallData, Standing>,
     mut ghosts: Query<GhostData, With<Ghost>>,
 ) {
-    let walls: Vec<Drawn> = buildings
+    let walls: Vec<(Drawn, Rect)> = standing
         .iter()
-        .filter_map(|(sprite, anchor, transform)| {
+        .filter(|(.., enemy)| enemy.is_none_or(towers))
+        .filter_map(|(sprite, anchor, transform, _)| {
             Drawn::of(sprite, *anchor, transform.translation, &images, &layouts)
         })
+        .map(|wall| (wall, wall.screen_rect()))
         .collect();
     for (sprite, anchor, transform, children, fallen) in &units {
         let Some(child) = children.iter().find(|&child| ghosts.contains(child)) else {
@@ -391,7 +420,13 @@ fn show_ghosts(
         let hidden = !fallen
             && Drawn::of(sprite, *anchor, transform.translation, &images, &layouts).is_some_and(
                 |unit| {
-                    let mut occluders = walls.clone();
+                    let area = unit.screen_rect();
+                    // A long palisade is hundreds of sprites, few of them near any one unit.
+                    let mut occluders: Vec<Drawn> = walls
+                        .iter()
+                        .filter(|(_, wall)| !wall.intersect(area).is_empty())
+                        .map(|&(wall, _)| wall)
+                        .collect();
                     occluders.extend(
                         cells_in_reach(unit.at)
                             .filter_map(|cell| cells.get(cell))
@@ -423,8 +458,10 @@ mod tests {
         Drawn, Ghost, HIDDEN_SHARE, Masks, NodeCells, SOLID, XrayPlugin, cells_in_reach,
         hidden_share, silhouette_of,
     };
-    use crate::economy::Villager;
+    use crate::buildings::{Building, Structure};
+    use crate::economy::Unit;
     use crate::iso::{to_ground, to_screen};
+    use crate::monsters::{Enemy, MonsterKind};
     use crate::nav::cell_of;
     use crate::run::TownCenter;
 
@@ -545,46 +582,73 @@ mod tests {
     }
 
     #[test]
-    fn a_villager_behind_the_building_shows_through_it_and_one_in_front_does_not() {
-        let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
-            .init_resource::<Assets<Image>>()
-            .init_resource::<Assets<TextureAtlasLayout>>()
-            .add_plugins(XrayPlugin);
-        let (wall, body) = {
-            let mut images = app.world_mut().resource_mut::<Assets<Image>>();
-            let wall = images.add(image(40, 40, |_, _| true));
-            let body = images.add(image(10, 20, |_, _| true));
-            (wall, body)
-        };
-        app.world_mut().spawn((
-            TownCenter,
-            Sprite::from_image(wall),
-            Anchor::BOTTOM_CENTER,
-            Transform::default(),
-        ));
-        let mut villager = |at: Vec3| {
-            app.world_mut()
-                .spawn((
-                    Villager::default(),
-                    Sprite::from_image(body.clone()),
-                    Anchor::BOTTOM_CENTER,
-                    Transform::from_translation(at),
-                ))
-                .id()
-        };
-        let behind = villager(Vec3::new(0.0, 10.0, -0.01));
-        let in_front = villager(Vec3::new(0.0, -10.0, 0.01));
-        app.update();
+    fn a_unit_behind_a_building_or_a_boss_shows_through_it_and_one_in_front_does_not() {
+        for wall_is in ["the Town center", "a barracks", "a boss"] {
+            let mut app = App::new();
+            app.add_plugins(MinimalPlugins)
+                .init_resource::<Assets<Image>>()
+                .init_resource::<Assets<TextureAtlasLayout>>()
+                .add_plugins(XrayPlugin);
+            let (wall, body) = {
+                let mut images = app.world_mut().resource_mut::<Assets<Image>>();
+                let wall = images.add(image(40, 40, |_, _| true));
+                let body = images.add(image(10, 20, |_, _| true));
+                (wall, body)
+            };
+            let mut standing = app.world_mut().spawn((
+                Sprite::from_image(wall),
+                Anchor::BOTTOM_CENTER,
+                Transform::default(),
+            ));
+            match wall_is {
+                "a barracks" => standing.insert(Building::site(Structure::Barracks)),
+                "a boss" => standing.insert(Enemy::new(MonsterKind::Scavenger)),
+                _ => standing.insert(TownCenter),
+            };
+            let mut villager = |at: Vec3| {
+                app.world_mut()
+                    .spawn((
+                        Unit::default(),
+                        Sprite::from_image(body.clone()),
+                        Anchor::BOTTOM_CENTER,
+                        Transform::from_translation(at),
+                    ))
+                    .id()
+            };
+            let behind = villager(Vec3::new(0.0, 10.0, -0.01));
+            let in_front = villager(Vec3::new(0.0, -10.0, 0.01));
+            app.update();
 
-        assert!(ghost_shows(&mut app, behind));
-        assert!(!ghost_shows(&mut app, in_front));
-        let masks = app.world().resource::<Masks>();
-        let mask = masks.by_source.get(&body.id());
-        let images = app.world().resource::<Assets<Image>>();
-        assert!(
-            mask.is_some_and(|mask| images.contains(mask)),
-            "the villager sheet's silhouette was built"
-        );
+            assert!(ghost_shows(&mut app, behind), "{wall_is}");
+            assert!(!ghost_shows(&mut app, in_front), "{wall_is}");
+            let masks = app.world().resource::<Masks>();
+            let mask = masks.by_source.get(&body.id());
+            let images = app.world().resource::<Assets<Image>>();
+            assert!(
+                mask.is_some_and(|mask| images.contains(mask)),
+                "the villager sheet's silhouette was built"
+            );
+        }
+    }
+
+    #[test]
+    fn a_boss_gets_no_silhouette_of_its_own() {
+        for kind in MonsterKind::ALL {
+            let mut app = App::new();
+            app.add_plugins(MinimalPlugins)
+                .init_resource::<Assets<Image>>()
+                .init_resource::<Assets<TextureAtlasLayout>>()
+                .add_plugins(XrayPlugin);
+            app.world_mut().spawn((
+                Enemy::new(kind),
+                Sprite::default(),
+                Anchor::BOTTOM_CENTER,
+                Transform::default(),
+            ));
+            app.update();
+            let mut ghosts = app.world_mut().query::<&Ghost>();
+            let has_one = ghosts.iter(app.world()).next().is_some();
+            assert_eq!(has_one, !kind.is_boss(), "{kind:?}");
+        }
     }
 }

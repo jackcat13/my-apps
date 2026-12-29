@@ -1,8 +1,8 @@
-//! Keeps units from standing in one another: every grunt and villager has a round [`Body`], and
+//! Keeps units from standing in one another: every unit and monster has a round [`Body`], and
 //! after everything has moved each frame, [`separate_bodies`] pushes apart any two that overlap.
 //!
 //! A push never shoves a unit onto a blocked cell of the [`NavGrid`] (a tree, an ore heap, the
-//! building's base) nor against the building's walls. An [`Anchored`] unit (a grunt
+//! base of a building) nor against the Town center's walls. An [`Anchored`] unit (a monster
 //! striking the wall) holds its ground against the others, which give way round it instead.
 //! Units move first and are pushed apart after, so one walking into a crowd stops at its edge;
 //! [`Body::crowded`] tells its walker that it is being held back.
@@ -17,7 +17,7 @@ use std::collections::HashMap;
 use bevy::prelude::*;
 
 use crate::iso::{GroundPosition, square_distance};
-use crate::nav::{NavGrid, cell_centre, cell_of};
+use crate::nav::{NavGrid, Side, cell_centre, cell_of};
 use crate::run::BUILDING_FOOTPRINT_HALF_M;
 
 /// How many times a frame overlaps are worked out and pushed apart: one push can shove a unit
@@ -30,14 +30,14 @@ const SIDESTEP: f32 = 0.5;
 /// The side of the buckets bodies are sorted into to find their neighbours, in metres: at least
 /// the widest two bodies side by side, so any overlap is with a body in the same or a
 /// neighbouring bucket.
-const BUCKET_M: f32 = 1.0;
+const BUCKET_M: f32 = 2.5;
 /// Overlaps thinner than this, in metres, are left alone: float noise, not a crowd.
 const SLOP_M: f32 = 1e-4;
 /// How far ahead a walker looks for others to walk round, in seconds.
 const LOOK_AHEAD_S: f32 = 1.0;
 /// How far round a walker looks, in metres, and the side of the [`Crowd`]'s buckets: a second's
-/// walk for the quickest unit plus two bodies' worth.
-const LOOK_M: f32 = 2.5;
+/// walk for the quickest unit plus its own body's and a boss's worth.
+const LOOK_M: f32 = 3.5;
 /// The headings a walker weighs, as turns away from the one it wants, in radians: every 20° out to
 /// 100° either way. For each angle the turn to the left comes before the one to the right, so on a
 /// tie two units meeting head-on both turn the same way and pass each other.
@@ -65,6 +65,8 @@ pub(crate) struct Body {
     /// Overlapped another body this frame and was pushed (or pushed it) apart: something stands
     /// where this unit is trying to be.
     pub(crate) crowded: bool,
+    /// Whose way it walks: a push never carries a monster through a palisade.
+    pub(crate) side: Side,
 }
 
 impl Body {
@@ -73,6 +75,15 @@ impl Body {
         Self {
             radius,
             crowded: false,
+            side: Side::Own,
+        }
+    }
+
+    pub(crate) const fn monster(radius: f32) -> Self {
+        Self {
+            radius,
+            crowded: false,
+            side: Side::Monsters,
         }
     }
 }
@@ -108,6 +119,7 @@ pub(crate) struct Walker {
     pub(crate) radius: f32,
     /// Its walking pace, in metres a second.
     pub(crate) speed: f32,
+    pub(crate) side: Side,
 }
 
 impl Crowd {
@@ -148,7 +160,7 @@ impl Crowd {
         for angle in HEADINGS {
             let heading = Vec2::from_angle(angle).rotate(toward);
             let probe = walker.at + heading * (walker.radius + PROBE_M);
-            if angle != 0.0 && !can_stand(grid, walker.at, probe, walker.radius) {
+            if angle != 0.0 && !can_stand(grid, walker.side, walker.at, probe, walker.radius) {
                 continue;
             }
             let velocity = heading * walker.speed;
@@ -245,6 +257,7 @@ pub(crate) fn separate_bodies(
             radius: body.radius,
             anchored,
             crowded: false,
+            side: body.side,
         })
         .collect();
     separate(&grid, &mut units);
@@ -271,6 +284,7 @@ struct Unit {
     radius: f32,
     anchored: bool,
     crowded: bool,
+    side: Side,
 }
 
 /// Pushes `units` apart where they overlap, without shoving any onto blocked ground. Each push
@@ -344,8 +358,8 @@ fn push_apart(grid: &NavGrid, units: &mut [Unit], a: usize, b: usize) -> bool {
         SIDESTEP
     };
     let push = (away + away.perp() * aside) * overlap;
-    units[a].at = shove(grid, first.at, push * share_a, first.radius);
-    units[b].at = shove(grid, second.at, -push * (1.0 - share_a), second.radius);
+    units[a].at = shove(grid, first, push * share_a);
+    units[b].at = shove(grid, second, -push * (1.0 - share_a));
     units[a].crowded = true;
     units[b].crowded = true;
     true
@@ -353,24 +367,25 @@ fn push_apart(grid: &NavGrid, units: &mut [Unit], a: usize, b: usize) -> bool {
 
 /// Where a unit of `radius` at `from` ends up pushed by `push`: all the way if the ground there is
 /// clear, else as far as it can slide along one axis, else nowhere.
-fn shove(grid: &NavGrid, from: Vec2, push: Vec2, radius: f32) -> Vec2 {
+fn shove(grid: &NavGrid, unit: Unit, push: Vec2) -> Vec2 {
+    let from = unit.at;
     if push == Vec2::ZERO {
         return from;
     }
     [push, Vec2::new(push.x, 0.0), Vec2::new(0.0, push.y)]
         .into_iter()
         .map(|step| from + step)
-        .find(|&to| can_stand(grid, from, to, radius))
+        .find(|&to| can_stand(grid, unit.side, from, to, unit.radius))
         .unwrap_or(from)
 }
 
 /// Whether a unit of `radius` can be pushed from `from` to `to`: onto a free cell, and not in
 /// against the building's walls (a unit already there may be pushed back out).
-fn can_stand(grid: &NavGrid, from: Vec2, to: Vec2, radius: f32) -> bool {
+fn can_stand(grid: &NavGrid, side: Side, from: Vec2, to: Vec2, radius: f32) -> bool {
     let clear_of_walls = BUILDING_FOOTPRINT_HALF_M + radius;
     let into_walls =
         square_distance(to) < clear_of_walls && square_distance(to) < square_distance(from);
-    let onto_blocked = cell_of(to) != cell_of(from) && !grid.is_free(cell_of(to));
+    let onto_blocked = cell_of(to) != cell_of(from) && !grid.is_open(cell_of(to), side);
     !into_walls && !onto_blocked
 }
 
@@ -378,8 +393,9 @@ fn can_stand(grid: &NavGrid, from: Vec2, to: Vec2, radius: f32) -> bool {
 mod tests {
     use bevy::prelude::*;
 
-    use super::{Crowd, Unit, Walker, can_stand, separate};
-    use crate::nav::{Footprint, NavGrid, building_footprint, cell_centre, cell_of};
+    use super::{BUCKET_M, Crowd, Unit, Walker, can_stand, separate};
+    use crate::monsters::MonsterKind;
+    use crate::nav::{Footprint, NavGrid, Side, building_footprint, cell_centre, cell_of};
 
     fn unit(at: Vec2) -> Unit {
         Unit {
@@ -387,6 +403,7 @@ mod tests {
             radius: 0.3,
             anchored: false,
             crowded: false,
+            side: Side::Own,
         }
     }
 
@@ -420,6 +437,7 @@ mod tests {
             at,
             radius: 0.3,
             speed: 1.5,
+            side: Side::Own,
         }
     }
 
@@ -486,6 +504,13 @@ mod tests {
             west_heads.y * east_heads.y < 0.0,
             "{west_heads} and {east_heads}"
         );
+    }
+
+    #[test]
+    fn the_buckets_hold_the_widest_two_bodies_side_by_side() {
+        for kind in MonsterKind::ALL {
+            assert!(2.0 * kind.stats().radius <= BUCKET_M, "{kind:?}");
+        }
     }
 
     #[test]
@@ -626,6 +651,7 @@ mod tests {
         let wall = super::BUILDING_FOOTPRINT_HALF_M + 0.3;
         assert!(!can_stand(
             &grid,
+            Side::Own,
             Vec2::new(wall + 0.1, 0.0),
             Vec2::new(wall - 0.1, 0.0),
             0.3
@@ -633,6 +659,7 @@ mod tests {
         // One already too close may still be pushed back out.
         assert!(can_stand(
             &grid,
+            Side::Own,
             Vec2::new(wall - 0.2, 0.0),
             Vec2::new(wall - 0.1, 0.0),
             0.3

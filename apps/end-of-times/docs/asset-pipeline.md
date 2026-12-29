@@ -48,21 +48,27 @@ besides Blender itself.
 | File (under `assets/images/`) | Size | What it is | Drawn by |
 |---|---|---|---|
 | `world/ground.png` | 1024×512 | Seamless ground tile (packed earth, stones, moss) | `world.rs::spawn_ground`, tiled |
-| `world/town_center.png` | ~266×248 | The Town center (a village square: thatched hall, two open sheds, campfire) | `world.rs::dress_building` |
+| `world/town_center.png` | ~266×248 | The Town center (a village square: thatched hall, two open sheds, campfire) | `world.rs::dress_town_center` |
 | `world/town_center_ground.png` | ~264×170 | The building's moon shadow and its fires' light pools on the ground | child of the building, just above the ground |
+| `world/town_center_middle_age.png`, `_ground.png`, `.ron` | 266×336, 264×224 | The Middle age Town center: the same three outputs as above | `world.rs::dress_town_center` |
 | `world/torch_flame.png` + `.atlas.ron` | 6 frames | Looping torch flame | one child per torch, three on the campfire |
-| `world/town_center.ron` | — | Pivots of both building layers, flame positions | `world.rs::load_art` |
-| `units/grunt.png` + `.atlas.ron` | 28 × 8 frames | The grunt: idle, walk, attack, death, in 8 directions | `world.rs::dress_grunts` |
-| `units/villager.png` + `.atlas.ron` | 28 × 8 frames | The villager: idle, walk, work (pick swing), carry (sack), in 8 directions | `world.rs::dress_villagers` |
+| `world/town_center.ron` | — | Pivots of both building layers, flame positions | `art.rs` |
+| `units/grunt.png` + `.atlas.ron` | 28 × 8 frames | The grunt: idle, walk, attack, death, in 8 directions | `world.rs::dress_monsters` |
+| `units/brute.png`, `units/scavenger.png` + `.atlas.ron` | 8 directions | The brute and the Scavenger, with the grunt's four clips | `world.rs::dress_monsters` |
+| `units/villager.png` + `.atlas.ron` | 8 directions | The villager: idle, walk, work (pick swing), carry (sack), death, in 8 directions | `world.rs::dress_units` |
+| `units/fighter.png` + `.atlas.ron` | 8 directions | The fighter, with spear and round shield | `world.rs::dress_units` |
 | `world/trees.png` + `.atlas.ron` | 4 stills | Two oaks, a pine and a dead snag | `world.rs::dress_resource_nodes` |
 | `world/ores.png` + `.atlas.ron` | 5 stills | One rock heap per ore: stone, coal, copper, iron, gold (clip = `ResourceKind` name, lower case) | `world.rs::dress_resource_nodes` |
 | `world/farm.png` + `.atlas.ron` | 2 stills | A farm's staked-out `site`, then its planted `field` | `world.rs::dress_farms` |
+| `world/camps.png` + `.atlas.ron` | 4 stills | The staked `site`, then the mining camp, food storage and lumberjack camp | `world.rs::dress_buildings` |
+| `world/barracks.png` + `.atlas.ron` | 2 stills | Its `site`, then the barracks | `world.rs::dress_buildings` |
+| `world/palisade.png` + `.atlas.ron` | 4 stills | One 1 m section: `site`, `along_x`, `along_y`, `corner` | `world.rs::dress_buildings` |
 
 Sizes marked ~ are cropped to the content at bake time; the manifest records the real size and
 pivot, so nothing in the game hard-codes them.
 
 `generated/dark_essence_node.png` and `generated/palisade_wall_segment.png` are older concept
-images the game does not draw. Rebuild them through the rig when those features arrive.
+images the game does not draw: the palisade it draws comes from the rig.
 
 ---
 
@@ -177,7 +183,7 @@ would silently lose a hand or a jaw.
 
 - `<name>.png`: one row per direction, clips side by side. Atlas index =
   `row · columns + clip.start + frame`.
-- `<name>.atlas.ron`, read by `world.rs::SheetManifest`:
+- `<name>.atlas.ron`, read by `art.rs`:
 
 ```ron
 (
@@ -256,7 +262,7 @@ clip's `effects`.
 - `walk` and `carry` share one 0.8 s stride cycle at 1.5 m/s, 8 frames at 10 fps.
 - `work` is a one-handed overhead pick strike, 6 frames at 9 fps, played for every kind of
   gathering and building.
-- Its colours are chosen against the ground (§4.5): the tunic and face are lighter than any
+- Its colours are chosen against the ground (§4.7): the tunic and face are lighter than any
   ground plate and the legs are cool, so no large part of the body shares a ground colour.
 
 ### 4.4 Props: trees, ores, farm (`eot/props.py`)
@@ -266,7 +272,27 @@ one-direction clip of a one-bone rig, and the clip's `effects` shows only that v
 `trees.py`, `ores.py` and `farm.py` only model the variants. The farm is a 3×3 m square
 (`HALF = 1.5`) laid along the model axes, the same square a 3×3 nav-cell footprint covers.
 
-### 4.5 Ground (`eot/assets/ground.py`)
+### 4.5 Fighter, brute and Scavenger
+
+The brute and the Scavenger share a skeleton and gait, `eot/biped.py`, and the fighter borrows parts of it. The **fighter** (`fighter.py`) is a villager's build
+with a spear and round shield, and shares the villager's walk pace. The **brute** (`brute.py`) is
+broad and hunched, about 2 m tall with heavy arms, and walks slowly (0.8 m/s, 1.28 s cycle). The
+**Scavenger** (`scavenger.py`) is a hulking vulture, about 7 m tall, with bones and skulls hanging
+from its back. It is modelled as a 2.9 m creature and enlarged by `SCALE`, so its walk is slow and
+long (2.4 s cycle) at the grunt's pace. Every boss is this massive (`design.md`): give a new one a
+`SCALE` of its own rather than enlarging its sprite in the game. Both monsters keep the grunt's rule: near-black, picked out by a rim, eyes the only
+bright pixels.
+
+### 4.6 Middle age Town center, camps, barracks and palisade
+
+`town_center_middle_age.py` keeps the first Town center's footprint, layout and fires, with
+timber-framed walls, a stone base, a shingle roof and a small watchtower, and bakes the same
+building, ground-layer and pivot outputs. `camps.py` (2 m square), `barracks.py` (3 m square) and
+`palisade.py` (one 1 m section) are still props built from the first Town center's materials, each
+with a staked `site` shown until it is built. A palisade section must line up with its neighbours on
+the cell grid; a `world.rs` test checks that.
+
+### 4.7 Ground (`eot/assets/ground.py`)
 
 A 1024×512 px tile, i.e. 32 m across: packed earth, scattered flat stones, moss and grit, lit by
 the moon only (the building's light pools live in its own ground layer).
@@ -298,35 +324,37 @@ whenever its size changes.
 | Rig | Game | Why |
 |---|---|---|
 | `PPM = 32`, camera (60°, 0°, 45°) | `iso::PX_PER_M_*` | Sprites stand where gameplay thinks they are. |
-| `grunt.STANCE`, `STRIDE`, walk clip 8 frames at 10 fps | `run::ENEMY_WALK_SPEED_M = 2·STRIDE / (STANCE · 0.8 s)` | Feet do not slide on the ground. |
+| `grunt.STANCE`, `STRIDE`, walk clip 8 frames at 10 fps | `balance::GRUNT_WALK_SPEED_M = 2·STRIDE / (STANCE · 0.8 s)` | Feet do not slide on the ground. |
 | attack clip 6 frames at 12 fps | `run::ENEMY_STRIKE_TIME = 500 ms` | The blow lands at the end of the swing. |
 | death clip 8 frames at 10 fps | `run::FALLEN_LIFETIME`, `world::FALLEN_FADE` | The body has fallen before it fades out. |
 | `town_center.FOOTPRINT_HALF = 2.9` | `run::BUILDING_FOOTPRINT_HALF_M` | Grunts strike at the platform's edge, not in mid-air or inside the wall. |
 | `villager.SPEED = 1.5`, `CYCLE = 0.8`, walk clip 8 frames at 10 fps | `economy::VILLAGER_WALK_SPEED_M = 1.5` | Feet do not slide on the ground. |
+| `brute.SPEED = 0.8`, `scavenger.SPEED` (the grunt's) | `speed` in `balance::BRUTE`, `SCAVENGER` | Feet do not slide on the ground. |
+| `camps.HALF = 1.0`, `barracks.HALF = 1.5`, `palisade.HALF = 0.5` | `cells` in `balance::CAMP` (2), `BARRACKS` (3), `PALISADE` (1) | A building covers exactly the cells it blocks. |
 | `farm.HALF = 1.5` | `economy::FARM_CELLS = 3`, `control::FARM_SILHOUETTE` | The field covers the cells it takes up (walked over, never built over), and clicks land on the plot drawn. |
 | trees and ores fit in one 1 m cell at their base | `economy::deposit` (`Footprint::cell`) | Villagers stop beside the trunk or heap, not inside it. |
 | ground tile 1024×512 | `world::GROUND_TILE_PX` | Tiling and the building ground layer stay aligned. |
 
 ### 5.2 What the game does with the art
 
-- `world.rs::load_art` (Startup) parses the manifests, which are embedded with `include_str!`, and
-  builds one `TextureAtlasLayout` per sheet. A malformed manifest or a missing clip is an error,
+- `art.rs` parses the manifests, which are embedded with `include_str!`, and builds one
+  `TextureAtlasLayout` per sheet at startup. A malformed manifest or a missing clip is an error,
   not a panic.
-- `dress_building`, `dress_grunts`, `dress_villagers`, `dress_resource_nodes` and `dress_farms`
-  add sprites to entities that `run.rs` and `economy.rs` spawn. Gameplay
-  entities carry no art; tests run gameplay without any image.
-- `pick_grunt_clips` chooses the clip from gameplay state: `Fallen` → death, `Striking` → attack,
-  otherwise walk. `face_grunts` picks the row. `advance_clips` steps every `ClipPlayer`: looping
-  clips wrap, one-shot clips hold their last frame.
-- `pick_villager_clips` plays `Villager::activity` (idle, walk, work, carry) in the row its
-  `Facing` points to. `show_farm_progress` swaps a farm's site for its field once built.
+- `dress_town_center`, `dress_monsters`, `dress_units`, `dress_resource_nodes`, `dress_farms` and
+  `dress_buildings` add sprites to entities the gameplay modules spawn. Gameplay entities carry no
+  art; tests run gameplay without any image.
+- `pick_monster_clips` and `pick_unit_clips` choose the clip from gameplay state, and `play_deaths`
+  the death clip of whatever is slain. `turn_figures` picks the row. `advance_clips` steps every
+  `ClipPlayer`: looping clips wrap, one-shot clips hold their last frame. A faster walk (the speed
+  skill) plays its clip faster, so feet still don't slide.
+- `show_farm_progress` and `show_buildings` swap a site for the finished thing once built.
 - A tree's variant comes from its cell (`tree_pick`), so a forest looks the same every time.
-- `fade_fallen` fades a dead grunt over its last 1.5 s.
-- `xray.rs` shows a unit through whatever is drawn in front of it. Each villager and grunt gets a
+- `fade_fallen` fades the dead over its last 1.5 s.
+- `xray.rs` shows a unit through whatever is drawn in front of it. Each unit and monster gets a
   child silhouette: its own sheet, built on the CPU once loaded, with the solid pixels on a
   checkerboard turned white and everything else (the alpha-150 shadow included) cleared, tinted
-  `ember4` for villagers and `essence3` for grunts. It shows while at least 40% of the unit's
-  solid pixels are covered by solid pixels of the Town center, a tree or an ore heap drawn in
+  `ember4` for units and `essence3` for monsters. It shows while at least 40% of the unit's
+  solid pixels are covered by solid pixels of the Town center, a building, a tree or an ore heap drawn in
   front of it. The dither keeps every drawn pixel on the palette. This relies on §3.4's alpha
   convention: solid pixels at 255, shadow at 150.
 
@@ -344,12 +372,14 @@ Run automatically by the bake (each one stops the bake on failure):
 | Off-palette colour | `render.classify` (warning) | A material that blends instead of choosing. |
 | Palette names | `palette.py` import | A named colour that is not in `palette.hex`. |
 
-Run by `just check apps/end-of-times` (tests in `src/world.rs`):
+Run by `just check apps/end-of-times` (tests in `src/world.rs` and `src/art.rs`):
 
 - every manifest parses and holds the clips the game plays;
 - each PNG's real size matches its manifest;
 - the attack clip lasts exactly `ENEMY_STRIKE_TIME`, and death + fade fit in `FALLEN_LIFETIME`;
-- the villager's walk clip lasts the 0.8 s cycle its 1.5 m/s walk speed was baked for;
+- every unit's and monster's walk clip lasts the cycle its speed was baked for (within the 1% the
+  manifests' rounded frame rates cost);
+- palisade sections line up with their neighbours;
 - every ore kind has a heap and every tree variant a frame;
 - the ground covers the camera's pan range in a whole, even number of tiles;
 - pivots become the right `Anchor`s, and directions map to the right rows;
@@ -380,8 +410,7 @@ if needed, then bake `all`.
 
 1. Add a `Clip` in the asset's `clips()`.
 2. Bake.
-3. Play it from `world.rs`: read it in `load_art` (`grunt.clip("grunt", "name")?`) and choose it
-   in a `pick_*` system.
+3. Read it in `art.rs`, and choose it in a `pick_*` system of `world.rs`.
 4. If its length matters to gameplay, add a test next to `a_strike_lands_as_the_attack_clip_ends`.
 
 **Add a unit:**
@@ -390,12 +419,12 @@ if needed, then bake `all`.
    `bake()`.
 2. Add the module to `ASSETS` in `bake.py`.
 3. Bake.
-4. Load its manifest in `world.rs` and dress it on `Added<YourMarker>`.
+4. Load its manifest in `art.rs` and dress it in `world.rs` on `Added<YourMarker>`.
 
 **Add a still prop:** write a module that models its variants and hands them to `props.bake`
 (see `trees.py`). **Add a building:** follow `town_center.py`. If it lights or shades the ground, bake a
-ground layer the same way so it lines up with the tile. Add its footprint to `run.rs` as a
-constant that must match the rig.
+ground layer the same way so it lines up with the tile. Add its footprint to `balance.rs`,
+matching the rig.
 
 ---
 
