@@ -24,7 +24,8 @@ use crate::palette::{
     EARTH0, EARTH1, EMBER0, EMBER1, EMBER2, EMBER4, ESSENCE3, PURPLE0, PURPLE1, PURPLE2, PURPLE3,
     PURPLE5, PURPLE6, VOID, VOID2,
 };
-use crate::run::{AppState, GameSave, town_center};
+use crate::run::{Age, AppState, GameSave, town_center};
+use crate::skills::SkillTree;
 
 pub(crate) const PIXEL_FONT: &str = "fonts/PressStart2P-Regular.ttf";
 const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
@@ -32,7 +33,7 @@ const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
 /// One pixel of the menu column at `UiScale(1.0)`, in logical pixels: Press Start 2P draws its
 /// glyphs on an 8-pixel grid, so at [`TEXT_SIZE`] each of the font's pixels is two wide.
 pub(crate) const UI_PX: f32 = 2.0;
-const TEXT_SIZE: f32 = 8.0 * UI_PX;
+pub(crate) const TEXT_SIZE: f32 = 8.0 * UI_PX;
 /// Three of the text's pixels to each of the title's, so they still land on the grid.
 const TITLE_SIZE: f32 = 3.0 * TEXT_SIZE;
 const TITLE_LINE_HEIGHT: f32 = 30.0 * UI_PX;
@@ -85,7 +86,7 @@ const LURKERS: [Vec2; 6] = [
 ];
 
 /// A grunt waiting at the edge of the menu scene's firelight, watching the town center. Not an
-/// [`crate::run::Enemy`]: nothing moves it, and `world.rs` dresses it in the idle clip.
+/// [`crate::monsters::Enemy`]: nothing moves it, and `world.rs` dresses it in the idle clip.
 #[derive(Component, Debug)]
 pub(crate) struct Lurker;
 
@@ -93,9 +94,13 @@ pub(crate) struct Lurker;
 #[derive(Component, Debug)]
 pub(crate) struct TorchIcon;
 
-/// A menu button's label, recoloured with the button's state.
+/// A torchlit button, styled by its state on every screen that has one.
 #[derive(Component, Debug)]
-struct ButtonLabel;
+pub(crate) struct TorchButton;
+
+/// A torchlit button's label, recoloured with the button's state.
+#[derive(Component, Debug)]
+pub(crate) struct ButtonLabel;
 
 /// Which menu entry a button activates.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,7 +123,7 @@ impl MenuAction {
 
     /// Whether the screen behind it exists yet. The others show as disabled, marked "SOON".
     fn is_available(self) -> bool {
-        matches!(self, Self::NewRun)
+        !matches!(self, Self::Settings)
     }
 }
 
@@ -251,15 +256,24 @@ impl Plugin for MenuPlugin {
             .add_systems(OnExit(AppState::Menu), reset_ui_scale)
             .add_systems(
                 Update,
-                (frame_scene, style_menu_buttons).run_if(in_state(AppState::Menu)),
+                (
+                    frame_scene.run_if(in_state(AppState::Menu)),
+                    style_torch_buttons.run_if(not(in_state(AppState::InRun))),
+                ),
             )
             .add_observer(on_menu_action_activated);
     }
 }
 
 /// The town center and the grunts round it. The ground is always there (`world.rs`).
-fn spawn_scene(mut commands: Commands) {
-    commands.spawn((town_center(), DespawnOnExit(AppState::Menu)));
+/// The Town center is the one the next run starts with.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Res<T> is a Bevy SystemParam; systems take it by value, not by reference"
+)]
+fn spawn_scene(mut commands: Commands, tree: Res<SkillTree>, save: Res<GameSave>) {
+    let age = Age::of(&tree.upgrades(&save.data));
+    commands.spawn((town_center(age), DespawnOnExit(AppState::Menu)));
     for ground in LURKERS {
         commands.spawn((
             Lurker,
@@ -301,7 +315,7 @@ fn spawn_menu(mut commands: Commands, asset_server: Res<AssetServer>, save: Res<
             ))
             .with_children(|panel| {
                 spawn_title(panel, &font);
-                spawn_essence(panel, &font, save.0.dark_essence);
+                spawn_essence(panel, &font, save.data.dark_essence);
                 spawn_buttons(panel, &font);
                 panel.spawn((
                     text(&font, VERSION, PURPLE3),
@@ -392,17 +406,33 @@ fn spawn_buttons(panel: &mut ChildSpawnerCommands, font: &Handle<Font>) {
         })
         .with_children(|column| {
             for action in MenuAction::ALL {
-                spawn_button(column, font, action);
+                let available = action.is_available();
+                let mut button = spawn_button(column, font, action.label(), available);
+                button.insert(action);
+                if !available {
+                    button.with_child((
+                        text(font, "SOON", PURPLE2),
+                        Node {
+                            margin: UiRect::left(Val::Auto),
+                            ..default()
+                        },
+                    ));
+                }
             }
         });
 }
 
-fn spawn_button(column: &mut ChildSpawnerCommands, font: &Handle<Font>, action: MenuAction) {
-    let available = action.is_available();
+/// A button with a torch that burns while the cursor is on it.
+pub(crate) fn spawn_button<'a>(
+    column: &'a mut ChildSpawnerCommands,
+    font: &Handle<Font>,
+    label: &str,
+    available: bool,
+) -> EntityCommands<'a> {
     let look = ButtonState::of(!available, false, false).look();
     let mut button = column.spawn((
         Button,
-        action,
+        TorchButton,
         Hovered::default(),
         Node {
             width: Val::Px(BUTTON_SIZE.x),
@@ -430,17 +460,9 @@ fn spawn_button(column: &mut ChildSpawnerCommands, font: &Handle<Font>, action: 
             },
             look.torch_visibility(),
         ));
-        button.spawn((text(font, action.label(), look.label), ButtonLabel));
-        if !available {
-            button.spawn((
-                text(font, "SOON", PURPLE2),
-                Node {
-                    margin: UiRect::left(Val::Auto),
-                    ..default()
-                },
-            ));
-        }
+        button.spawn((text(font, label, look.label), ButtonLabel));
     });
+    button
 }
 
 /// Keeps the scene framed as the window is resized. Writes only what changed: a new [`UiScale`]
@@ -476,8 +498,8 @@ fn set_projection_scale(mut projection: Mut<Projection>, scale: f32) {
     }
 }
 
-/// The menu is the only screen that scales the UI.
-fn reset_ui_scale(mut ui_scale: ResMut<UiScale>) {
+/// The run's own UI is drawn unscaled.
+pub(crate) fn reset_ui_scale(mut ui_scale: ResMut<UiScale>) {
     *ui_scale = UiScale::default();
 }
 
@@ -486,7 +508,7 @@ fn reset_ui_scale(mut ui_scale: ResMut<UiScale>) {
     reason = "a Bevy query tuple reads clearly as-is; a type alias would just hide the With \
                filter at the call site"
 )]
-fn style_menu_buttons(
+fn style_torch_buttons(
     mut buttons: Query<
         (
             &Hovered,
@@ -496,7 +518,7 @@ fn style_menu_buttons(
             &mut BorderColor,
             &Children,
         ),
-        With<MenuAction>,
+        With<TorchButton>,
     >,
     mut labels: Query<&mut TextColor, With<ButtonLabel>>,
     mut torches: Query<&mut Visibility, With<TorchIcon>>,
@@ -516,9 +538,8 @@ fn style_menu_buttons(
     }
 }
 
-/// Routes a menu button activation: "New run" starts a run. The others are disabled
-/// ([`MenuAction::is_available`]) until the skills-tree and settings screens exist, so they
-/// never get here.
+/// Routes a menu button activation. Settings is disabled ([`MenuAction::is_available`]) until its
+/// screen exists, so it never gets here.
 #[expect(
     clippy::needless_pass_by_value,
     reason = "On<E> and ResMut<T> are Bevy SystemParams (observer trigger, state handle); \
@@ -538,7 +559,8 @@ fn on_menu_action_activated(
             next_state.set(AppState::InRun);
         }
         MenuAction::SkillsTree => {
-            tracing::info!("menu: skills tree selected (not yet implemented)");
+            tracing::info!("menu: skills tree selected");
+            next_state.set(AppState::SkillTree);
         }
         MenuAction::Settings => tracing::info!("menu: settings selected (not yet implemented)"),
     }
@@ -677,6 +699,6 @@ mod tests {
             .into_iter()
             .filter(|action| action.is_available())
             .collect();
-        assert_eq!(available, [MenuAction::NewRun]);
+        assert_eq!(available, [MenuAction::NewRun, MenuAction::SkillsTree]);
     }
 }

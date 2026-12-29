@@ -334,7 +334,52 @@ def work(i: int) -> Pose:
     return pose
 
 
+# Fall keys: hips dx, dz, pitch; spine, arms, head. Struck, it staggers, drops to its knees and
+# goes down on its face.
+FALL = [
+    (-0.04, -0.03, 8, 6, 15, 14),
+    (-0.05, -0.12, 4, 0, 5, 6),
+    (-0.02, -0.34, -8, -10, 10, -10),
+    (0.04, -0.52, -30, -14, 40, -12),
+    (0.12, -0.66, -60, -8, 85, 0),
+    (0.16, -0.74, -80, -4, 120, 6),
+    (0.17, -0.76, -84, -2, 130, 8),
+    (0.17, -0.76, -84, -2, 130, 8),
+]
+
+
+def fall(i: int, clear: float = 0.08) -> Pose:
+    """``clear`` is how far above the ground the arms come to rest: more for what they hold."""
+    dx, dz, pitch_d, spine_d, arm_d, head_d = FALL[i]
+    pose = Pose()
+    pitch = math.radians(pitch_d)
+    hip = body(pose, dz, pitch)
+    pose.move("hips", (dx, 0.0, 0.0))
+    hip.x += dx
+    for side, back in (("L", 0.0), ("R", -0.06)):
+        # The ankle slides back until the knee clears the ground: the legs stretch out behind.
+        ankle = Vector((back, ANKLE_Z))
+        while ankle.x > -0.75 and rig.two_bone_ik(hip, ankle, _length(f"thigh.{side}"), _length(f"shin.{side}")).y < 0.09:
+            ankle.x -= 0.02
+        # A foot trailing toes down needs its ankle that much higher.
+        trailing = smooth(-ankle.x / 0.6)
+        ankle.y += 0.12 * trailing
+        leg(pose, side, hip, pitch, ankle, -70.0 * trailing)
+        pose.rot(f"upperarm.{side}", x=math.radians(arm_d))
+        pose.rot(f"forearm.{side}", x=math.radians(20))
+    for name in ("spine1", "spine2"):
+        pose.rot(name, x=math.radians(spine_d) / 2)
+    pose.rot("head", x=math.radians(head_d))
+    rig.settle(pose, BONES, [(f"{bone}.{side}", clear, 0.0) for side in ("L", "R") for bone in ("upperarm", "forearm", "hand")])
+    return pose
+
+
 def clips(pick_obj: bpy.types.Object, sack_obj: bpy.types.Object) -> list[Clip]:
+    def dropped(frame: int) -> None:
+        """Whatever it held is gone as it falls."""
+        for held in (pick_obj, sack_obj):
+            held.hide_render = frame >= 0
+
     def holding(load: bool):
         def effect(frame: int) -> None:
             loaded = load and frame >= 0
@@ -348,6 +393,7 @@ def clips(pick_obj: bpy.types.Object, sack_obj: bpy.types.Object) -> list[Clip]:
         Clip("walk", WALK_FRAMES, WALK_FRAMES / CYCLE, True, walk, effects=holding(False)),
         Clip("work", 6, 9.0, True, work, effects=holding(False)),
         Clip("carry", WALK_FRAMES, WALK_FRAMES / CYCLE, True, carry, effects=holding(True)),
+        Clip("death", len(FALL), 10.0, False, fall, effects=dropped),
     ]
 
 

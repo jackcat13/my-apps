@@ -243,7 +243,8 @@ save data and a small upgrade screen before anything is playable at all.
 - **Gathering slice (later request):** the building materials became Food, Wood, Stone, Coal,
   Copper, Iron and Gold. A run starts with three villagers by the Town center and 200 food /
   150 wood. Villagers are controlled AoE2-style with the mouse, carry 10 at a time back to the
-  Town center, and path round solid trees, ore heaps and farms (A*); grunts ignore villagers.
+  Town center, and path round solid trees, ore heaps and farms (A*); grunts ignored villagers until the
+  skill tree (below), which also brought camps to unload at nearer the work.
   Trees and ores run out; farms (60 wood) never do. The Town center trains villagers (50 food,
   20 s). The map is generated per run from a logged seed with Perlin noise.
 - **Crowds (later request):** grunts no longer fall when they strike: they stand at the wall and
@@ -258,7 +259,39 @@ save data and a small upgrade screen before anything is playable at all.
   center look, a sturdier Town center, palisade walls, the brute and the first boss, the
   Scavenger. Grunts gain health as a run goes on, so that upgraded villagers can't hold them off
   for ever, and in both ages they turn on a unit that attacks them instead of ignoring it. Each
-  run's rates and prices were set from rough estimates, not from play, so expect to tune them.
+  run's rates and prices were set from rough estimates, not from play, so expect to tune them:
+  skills in `assets/skill_tree.json`, everything else in `src/balance.rs`.
+- **What the skill tree's notes left open (settled before building it):**
+  - *Camps* cost 100 wood each and stand on 2×2 m. One villager builds a camp in 20 s, a barracks
+    in 40 s and a palisade section in 3 s; several share the work, as with farms. Villagers unload
+    at the nearest finished building that takes what they carry, the Town center included.
+  - *What monsters attack:* the Town center. They go for camps (150 health) and barracks (300) only
+    when buildings and walls close off every way to it.
+  - *Palisades:* the player's own units walk through them, monsters can't, so there is no gate.
+    Monsters use a gap if it is under about 15 m of detour and break through otherwise, hitting
+    walls as hard as they hit the Town center (grunt 10/s, brute 30/s, Scavenger 50/s).
+  - *Brute:* 0.8 m/s, 6 damage/s to units, and it turns on attackers like a grunt.
+  - *Scavenger:* appears at the edge of the map at 8:00 and walks at a grunt's pace, so it arrives
+    about two minutes later. 50 damage/s to units and buildings alike.
+  - *Health gain:* grunts only, 20% of their base health per minute of the run, fixed when a grunt
+    appears.
+  - *Fighting:* idle fighters attack any monster within 8 m; villagers fight only when ordered. A
+    monster that is hit stays on its first attacker until that unit dies or gets more than 3 m
+    away, then makes for the Town center again.
+  - *Looks:* the Middle age Town center keeps its size and layout, with timber-framed walls, a stone
+    base, a shingle roof and a small watchtower. The brute is broad and hunched, about 2 m tall; the
+    Scavenger a hulking vulture, about 7 m, with bones and skulls hanging from its back. A fighter is a
+    villager's build with a spear and round shield. Camps and barracks look the same in both ages.
+- **Every boss is massive and announced**, the Scavenger and all that follow. A boss dwarfs every
+  other unit and monster: about 7 m tall, over three times a brute, the tallest thing around it.
+  While one is alive, a wide bar at the top centre of the screen shows its name and exact health,
+  and a line under it announces the boss for the first five seconds. Its size is looks and body
+  only; it changes none of its numbers.
+- **Small choices made while building it:** in Middle age exactly every tenth monster is a brute. A
+  barracks queues up to five fighters, like the Town center's villagers. A palisade is dragged out
+  as an L. Nothing can be laid where a monster stands, and nothing is repaired, sold or refunded.
+  Villagers who finish a camp go on to a building site within 12 m, or else gather what the camp
+  takes. Slain villagers and fighters collapse and fade, as grunts do.
 
 ## Verified facts
 
@@ -290,10 +323,8 @@ None — every question raised in this interview was answered.
 
 ## Open threads
 
-- **First skill tree, still to settle** (the rest is under "Routine choices"): what each camp costs
-  in a run; whether monsters attack camps and barracks or only the Town center; the brute's walking
-  speed and how hard it hits units; what stone and ores are spent on (left open on purpose, for
-  later unlocks); what comes after Middle age.
+- **After the first skill tree:** what stone and ores are spent on (left open on purpose, for
+  later unlocks); what comes after Middle age; tuning the rough numbers from play.
 - Resource-economy specifics beyond the two named resources (e.g. exact gather rates, tech
   tree contents, specific building/unit roster) were not explored in this interview and are
   left to the detailed design pass once the MVP slice (Q12) is underway.

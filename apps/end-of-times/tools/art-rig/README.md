@@ -26,8 +26,9 @@ blender -b --factory-startup -P apps/end-of-times/tools/art-rig/bake.py -- all
 blender -b --factory-startup -P apps/end-of-times/tools/art-rig/bake.py -- grunt --save-blend
 ```
 
-- The asset is one of `ground`, `town_center`, `grunt`, or `all`. `all` bakes them in that
-  order. Bake `ground` before `town_center`: the building checks that its ground layer lines up
+- The asset is `all` or one of `ground`, `town_center`, `town_center_middle_age`, `grunt`, `brute`,
+  `scavenger`, `villager`, `fighter`, `trees`, `ores`, `farm`, `camps`, `barracks`, `palisade`.
+  `all` bakes them in that order. Bake `ground` before either Town center: the building checks that its ground layer lines up
   with the baked tile, and skips the check (with a note) when the tile is missing.
 - `--factory-startup` keeps the user's Blender preferences and add-ons out of the bake.
 - `--save-blend` also saves the generated scene (meshes, armature, one Action per clip) to
@@ -40,7 +41,9 @@ Outputs (committed):
 |---|---|
 | `ground` | `world/ground.png` |
 | `town_center` | `world/town_center.png`, `world/town_center_ground.png`, `world/town_center.ron`, `world/torch_flame.png`, `world/torch_flame.atlas.ron` |
-| `grunt` | `units/grunt.png`, `units/grunt.atlas.ron` |
+| `town_center_middle_age` | `world/town_center_middle_age.png`, `world/town_center_middle_age_ground.png`, `world/town_center_middle_age.ron` |
+| `grunt`, `brute`, `scavenger`, `villager`, `fighter` | `units/<asset>.png`, `units/<asset>.atlas.ron` |
+| `trees`, `ores`, `farm`, `camps`, `barracks`, `palisade` | `world/<asset>.png`, `world/<asset>.atlas.ron` |
 
 Each bake also writes an enlarged contact sheet to `.cache/preview/<asset>.png`. **Look at it
 before committing.** `.cache/` is git-ignored.
@@ -62,10 +65,15 @@ eot/
   rig.py             armatures, poses, clips → Actions, two-bone IK, ground settling
   render.py          supersampled render → palette indices → voted sprite pixels, outline, PNG I/O
   sheet.py           SheetSpec, 8-direction sheet bake, ground-penetration check, manifests, previews
+  biped.py           skeleton and gait shared by the brute and the Scavenger (the fighter borrows parts)
+  props.py           still things: one single-frame clip per variant
   assets/
     ground.py        seamless 1024×512 ground tile (periodic on a 45°-turned lattice)
     town_center.py the Town center, its ground layer and the torch flame
-    grunt.py         the grunt: model, rig and clips (idle, walk, attack, death)
+    town_center_middle_age.py  the same square in its Middle age look
+    grunt.py, brute.py, scavenger.py  the monsters: model, rig and clips (idle, walk, attack, death)
+    villager.py, fighter.py  the player's units
+    trees.py, ores.py, farm.py, camps.py, barracks.py, palisade.py  still props
 ```
 
 An asset module exposes `bake(app_dir, cache, save_blend)`; add a new one to `ASSETS` in

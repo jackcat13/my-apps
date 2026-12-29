@@ -30,73 +30,94 @@ Isometric pixel-art base-building survival game with run-based incremental meta-
 - Design reference: `apps/end-of-times/docs/design.md` (locked decisions, art direction, open
   threads).
 - Modules:
-  - `run.rs`: the run's gameplay (spawning, moving and striking grunts, laying down the ones
-    villagers slay, the Town center's health, the end of a run). It spawns entities with no
-    art, so its tests need no images.
+  - `run.rs`: what a run is made of: its start and end, the Town center and its age, `Health`, and
+    the order the `Simulation` systems run in. Gameplay entities are spawned with no art, so tests
+    need no images.
+  - `balance.rs`: every rough number behind fighters, buildings and monsters. Tune here (skills'
+    prices and effects are in `assets/skill_tree.json`).
+  - `skills.rs`: reads `assets/skill_tree.json` (compiled in), decides what can be bought, and turns
+    the ranks bought into the `Upgrades` a run is played with. A `stat` it doesn't know is an error
+    a test catches, not a skill that silently does nothing.
+  - `skill_screen.rs`: the tree between runs, drawn at the file's own coordinates, scaled to the
+    window. A purchase is written to disk at once.
+  - `monsters.rs`: spawning, moving and striking for grunts, brutes and the Scavenger, their turning
+    on whoever hits them first, and laying down the slain.
+  - `buildings.rs`: camps, barracks and palisades: laying them out (`PlaceBuilding`), what each takes
+    in or trains (`TrainFighter`), and their fall.
   - `iso.rs`: the projection the art is baked with. Gameplay positions are `GroundPosition`s in
     metres on the ground, and `place_on_screen` derives each `Transform` from them (y-sorted by
     depth).
-  - `world.rs`: loads the baked sheets and manifests, dresses entities with sprites
-    (`Added<TownCenter>`, `Added<Enemy>`, `Added<Villager>`, `Added<ResourceNode>`,
-    `Added<Farm>`, and the menu's `Added<Lurker>` and `Added<TorchIcon>`),
-    and picks, faces and advances their clips, on sprites and UI images alike. It also draws the
-    tiled ground, spawned once at startup and laid out under the camera's view each frame: the
-    menu and every run stand on it. It runs in every state, so a new marker only needs spawning
-    to be drawn.
+  - `art.rs`: which baked sheet or image draws what, and the parsed manifests (compiled in).
+  - `world.rs`: dresses entities with that art when their marker appears (`TownCenter`, `Enemy`,
+    `Unit`, `ResourceNode`, `Farm`, `Building`, and the menu's `Lurker` and `TorchIcon`), and picks,
+    faces and advances their clips, on sprites and UI images alike. It also draws the tiled ground,
+    spawned once at startup and laid out under the camera's view each frame: the menu and every run
+    stand on it. It runs in every state, so a new marker only needs spawning to be drawn.
   - `menu.rs`: the main menu is a live scene, not a picture. It spawns the run's own Town center
     (`run::town_center`) and idling grunts, frames them at a whole-number zoom, and lays the
-    column out on a 2 px grid, using `UiScale` to match the scene's pixels.
+    column out on a 2 px grid, using `UiScale` to match the scene's pixels. It opens the skill tree.
   - `map.rs`: the run's map, generated from a seed (logged at run start) with hand-written Perlin
     noise and `SplitMix64`: forests, ore veins of stone, coal, copper, iron and gold, a clearing
     round the Town center with wood and stone guaranteed near it. 384×384 one-metre cells.
   - `nav.rs`: the grid everything solid blocks (`Footprint`s on cells laid along the models' X/Y
-    axes), A* for villagers (`find_path`), and the flow field grunts follow to the building.
-    Grunts ignore villagers. The grid logs the cells that come free, so the flow field catches
+    axes), A* for the player's units (`find_path`), and the flow field monsters follow to the Town
+    center. Buildings and palisades are *barriers*: monsters can cross one at the cost of a detour
+    of so many metres (`detour_m` in `balance.rs`), which is how they choose between walking round
+    and breaking through; units walk through palisades only. The grid logs the cells that come free, so the flow field catches
     up on a felled tree in microseconds instead of re-running Dijkstra over all 147k cells (about
     140 ms in a debug build, which showed as a hitch at every felled tree). Blocking a cell, or a
     new grid, still rebuilds it.
-  - `economy.rs`: the stock, villagers and what they do (gather, carry 10 back to the Town
-    center, build, farm, and fight grunts: chase one, then 1 damage per swing of the work clip
-    while keeping pace with it, since grunts never stop for villagers), farms, and training
-    villagers at the Town center. Plays out `Order`, `TrainVillager` and `PlaceFarm` messages,
-    so its tests need no mouse.
-  - `crowd.rs`: units can't stand in one another. Every grunt (0.35 m) and villager (0.3 m) has
+  - `economy.rs`: the stock and the player's units. Villagers and fighters are both `Unit`s, told
+    apart by `Role`. Villagers gather, carry 10 to the nearest building that takes it, build and
+    farm; both chase and fight monsters, a blow per swing of the work clip. Also farms and training
+    villagers at the Town center. Plays out `Order`, `TrainVillager` and `PlaceFarm` messages, so
+    its tests need no mouse.
+  - `crowd.rs`: units can't stand in one another. Every unit (0.3 m) and monster (0.35 or 0.5 m, a boss 1.2 m) has
     a round `Body`; after the `Simulation` systems move them, `separate_bodies` pushes apart any
-    two that overlap, never onto a blocked cell or against the building's walls. A grunt striking
-    the wall is `Anchored`: it holds its place and others sidestep round it, so a pack spreads
-    along the wall. A villager held back by a crowd (`Body::crowded`) within 1 m of where it is
+    two that overlap, never onto a blocked cell or against the building's walls. A monster striking
+    a wall is `Anchored`: it holds its place and others sidestep round it, so a pack spreads
+    along the wall. A unit held back by a crowd (`Body::crowded`) within 1 m of where it is
     walking counts as there. Pushing is the last resort: `separate_bodies` also records in the
     `Crowd` resource where every body is and how fast it goes, and walkers ask `Crowd::steer` for
     a heading that keeps clear of anyone they would meet within a second (velocity-obstacle
     style, never onto blocked ground), so they walk round others instead of sliding through.
     Villagers sent to work something each take their own free cell of its `Footprint::ring`
     (`economy::Spots`, skipping cells where someone stands still: `Crowd::taken`), so several
-    on one tree work it side by side. Fallen grunts lose their body. Farms block no cell of the
-    `NavGrid`: everyone walks over them, and `farm_fits` checks other farms itself.
-  - `control.rs`: the mouse (AoE2-style select, box-select, right-click orders, farm placement),
-    the stock bar and the command panel. It turns clicks into `economy.rs` messages; a right-click
-    on a grunt sends the selected villagers to fight it. A grunt, a tree, an ore node or a farm can be clicked to look at it (selected on its own, no commands);
-    a click tries units first, then what stands (building, trees, ores), then flat farms. The
-    panel gives the exact health of the single thing selected: `HP current/max`, or for a tree or
-    ore node what it still holds (`WOOD 41/60`). It also
-    draws the selection's overlays, among them a faint dotted line from each selected busy
-    villager to what it works on (or where it walks), with a cross lying flat on the target.
-  - `xray.rs`: shows villagers and grunts through what stands in front of them (trees, ore
-    heaps, the Town center) as dithered, palette-coloured silhouettes. It measures cover on the
+    on one tree work it side by side. The fallen lose their body. Farms block no cell of the
+    `NavGrid`: everyone walks over them, and `site_fits` checks other farms itself.
+  - `control.rs`: the mouse and hotkeys (AoE2-style select, box-select, right-click orders, laying
+    out farms and buildings, dragging a palisade), the stock bar and the command panel. It turns
+    clicks into `economy.rs` and `buildings.rs` messages; a right-click on a monster sends the
+    selected units to fight it. A monster, a tree, an ore node or a building can be clicked to look at it; a click tries
+    units first, then what stands (buildings, trees, ores), then flat farms. The panel gives the
+    exact health of the single thing selected: `HP current/max`, or for a tree or ore node what it
+    still holds (`WOOD 41/60`). It also draws the selection's overlays, among them a faint dotted
+    line from each selected busy unit to what it works on (or where it walks), with a cross lying
+    flat on the target. `Command::key` holds the hotkeys.
+  - `xray.rs`: shows units and monsters through what stands in front of them (trees, ore
+    heaps, the Town center, buildings, bosses) as dithered, palette-coloured silhouettes. It measures cover on the
     drawn pixels of the loaded sheets, so like `world.rs` it is added only in `run`, never under
-    `MinimalPlugins` (its tests insert the image assets by hand).
+    `MinimalPlugins` (its tests insert the image assets by hand). Bosses get no silhouette.
   - `health_bar.rs`: AoE2-style bars over every entity that is worn down (hidden when untouched
-    or fallen): the Town center, grunts and villagers by their `Health`, trees and ore nodes by
+    or fallen): the Town center, buildings, units and monsters by their `Health`, trees and ore nodes by
     what they still hold (`ResourceNode::health`), farms by how far they are built
     (`Farm::health`, AoE2 construction-site style). Whole-pixel flat-colour sprites parented to
     their owner at a fixed z above the xray silhouettes, spawned only the first time an owner is
     worn down (a map holds ~21k deposits). The fill takes the side's xray tint (torch orange for
     the village, essence purple for monsters, pale ember yellow for resources), since the palette has no
     bright green. Needs no art, so its tests run under `MinimalPlugins`.
+  - `boss_bar.rs`: name, health in points and a wide bar at the top centre while a boss stands, and
+    a line announcing it. It follows whatever `MonsterKind::is_boss` says is a boss, so a new boss
+    needs no work here. Bosses are massive (`docs/design.md`): what is measured to a monster's
+    middle must allow for `MonsterStats::extra_width`, and `crowd.rs`'s `BUCKET_M` for its body.
   - `palette.rs`: the UI's exact palette colours, shared by the menu and the run's panels.
   - `hud.rs` (run clock, nearest-enemy marker, FPS counter),
     `camera.rs` (panning, clamped to the spawn ring, and the reset to 1:1 over the building
-    when a run starts), and `save.rs`.
+    when a run starts), `save.rs` (Dark essence and the skills bought), and `testing.rs` (what the
+    tests of several modules share to drive a run headless). `testing::whole_game` builds the game
+    with its real screens, but no window, GPU or sound: a new screen or panel belongs in a test that
+    opens it there, since what it spawns can panic (a component twice in one bundle) unseen by
+    `MinimalPlugins` tests.
 
 <!-- Main modules and how data flows between them. Keep it short. -->
 
@@ -118,38 +139,40 @@ just check apps/end-of-times  # from the repo root: the full gate, what CI runs
 
 ## Art pipeline (in-game sprites)
 
-Every sprite drawn in the game world (the ground, the Town center, the grunt, the villager,
-trees, ore heaps and farms) is **modelled,
-rigged, animated and rendered by Python in Blender**: `tools/art-rig/`. Read
+Every sprite drawn in the game world (ground, buildings, units, monsters, trees, ore heaps
+and farms) is **modelled, rigged, animated and rendered by Python in Blender**: `tools/art-rig/`. Read
 `docs/asset-pipeline.md` (conventions, why, checks, recipes) before touching art or the code that
 draws it, and `tools/art-rig/README.md` for the commands.
 
 - **Bake** from the repo root:
   `blender -b --factory-startup -P apps/end-of-times/tools/art-rig/bake.py -- all` (or one asset:
-  `ground`, `town_center`, `grunt`, `villager`, `trees`, `ores`, `farm`). Outputs are committed under `assets/images/world/` and
+  `ground`, `town_center`, `town_center_middle_age`, `grunt`, `brute`, `scavenger`, `villager`,
+  `fighter`, `trees`, `ores`, `farm`, `camps`, `barracks`, `palisade`). Outputs are committed under `assets/images/world/` and
   `assets/images/units/`. A bake runs Blender in background mode (no window); it is how art is
   made, and is separate from running the game, which "Verification" below rules out.
 - **Change art in the Python, never in the PNGs or manifests**: the next bake overwrites them.
   After a bake, look at `tools/art-rig/.cache/preview/<asset>.png`, then run the gate.
 - **Some numbers live on both sides** (table in `docs/asset-pipeline.md` §5): the projection
-  (`src/iso.rs`), the grunt's and villager's walk speeds and the grunt's strike/death timings, the
-  Town center's footprint, the farm's 3 m square, and the ground tile size. `world.rs` tests
-  catch drift in clip timings and image sizes. Nothing checks the footprints or the grunt's walk
-  speed against the Python, so change those on both sides together.
+  (`src/iso.rs`), every unit's and monster's walk speed, the grunt's strike and death timings, the
+  footprints of the Town center, farms, camps, barracks and palisades, and the ground tile size.
+  `world.rs` tests catch drift in clip timings, image sizes and the pace of the walk clips. Nothing
+  checks the footprints or a stride's length against the Python, so change those on both sides
+  together.
 - **Monsters follow `docs/design.md`**: near-black bodies picked out by a rim, with essence eyes as
   the only bright pixels. The earlier painterly grunt was an exception to that; it is gone.
 - `assets/images/generated/dark_essence_node.png` and `palisade_wall_segment.png` are older concept
-  images no code draws. Build those features' sprites through the rig when they arrive.
+  images no code draws: the palisade is drawn from the rig, and a dark essence node would be too.
 
 ## Skill tree design
 
 The skill tree bought between runs is **designed by the user in a graph editor**,
 `tools/skill-tree/` (`python3 apps/end-of-times/tools/skill-tree/serve.py`), which saves to
 `assets/skill_tree.json`. Read `tools/skill-tree/README.md` for the file's format and rules before
-implementing or changing the tree. No game code reads the file yet.
+implementing or changing the tree. The game reads the file through `src/skills.rs`.
 
 - The file is the user's design. Implement from it; don't add, reprice or rebalance skills unasked.
-- `effects[].stat` is free text. Agree what an unclear one means with the user before coding it.
+- `effects[].stat` is free text to the editor, but the game matches it word for word (`skills.rs`):
+  renaming one means changing both. Agree what an unclear one means with the user before coding it.
 - The editor reloads the file when it changes on disk, so it can stay open while you edit it.
 - Its tests aren't part of the gate (it isn't Rust): run
   `node --test apps/end-of-times/tools/skill-tree/model.test.mjs` after changing it.

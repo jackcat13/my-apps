@@ -1,6 +1,6 @@
 //! Health bars over whatever has been worn down, the way real-time strategy games draw them: a
 //! short bar floating over it, filled with the share of its health it has left. That is the
-//! [`Health`] of the Town center, grunts and villagers, what a tree or ore node still holds
+//! [`Health`] of the Town center, buildings, units and monsters, what a tree or ore node still holds
 //! ([`ResourceNode::health`]), and how far a farm is built ([`Farm::health`]). Untouched things
 //! carry no bar, so a glance at the field shows what is hurt, half-felled or going up. The exact
 //! figure is in the selection panel (`control.rs`).
@@ -14,10 +14,12 @@
 use bevy::prelude::*;
 use bevy::sprite::Anchor;
 
+use crate::buildings::{Building, Structure};
 use crate::economy::{Farm, ResourceKind, ResourceNode};
 use crate::iso::{self, PX_PER_M_UP};
+use crate::monsters::{Enemy, MonsterKind};
 use crate::palette::{EMBER4, EMBER5, ESSENCE3, PURPLE1, VOID};
-use crate::run::{Enemy, Fallen, Health, TownCenter};
+use crate::run::{Age, Fallen, Health};
 
 /// Where bars draw: above every sprite on the ground (`iso::depth` keeps those within a few
 /// units of 0) and the xray silhouettes (`xray::GHOST_Z`), below the HUD's markers
@@ -43,12 +45,37 @@ struct BarShape {
     fill: Color,
 }
 
-/// The Town center's: wide, clear of the crossed poles on the hall's ridge (`RIDGE_Z + HORN_Z` in
+/// The first age's Town center's: wide, clear of the crossed poles on the hall's ridge (`RIDGE_Z + HORN_Z` in
 /// `tools/art-rig/eot/assets/town_center.py`), which stand behind the centre and so draw higher
 /// than they are.
-const BUILDING_BAR: BarShape = BarShape {
+const TOWN_CENTER_BAR: BarShape = BarShape {
     track_px: 46.0,
     height_m: 6.5,
+    fill: EMBER4,
+};
+/// The Middle age's Town center's: over its watchtower
+/// (`tools/art-rig/eot/assets/town_center_middle_age.py`).
+const MIDDLE_AGE_TOWN_CENTER_BAR: BarShape = BarShape {
+    height_m: 9.75,
+    ..TOWN_CENTER_BAR
+};
+/// A camp's: over the roof of the tallest (`tools/art-rig/eot/assets/camps.py`).
+const CAMP_BAR: BarShape = BarShape {
+    track_px: 30.0,
+    height_m: 2.15,
+    fill: EMBER4,
+};
+/// The barracks': over its roof (`tools/art-rig/eot/assets/barracks.py`).
+const BARRACKS_BAR: BarShape = BarShape {
+    track_px: 38.0,
+    height_m: 3.2,
+    fill: EMBER4,
+};
+/// A palisade section's: over its stakes (`tools/art-rig/eot/assets/palisade.py`), narrower than
+/// the metre it stands on so a row's bars read apart.
+const PALISADE_BAR: BarShape = BarShape {
+    track_px: 14.0,
+    height_m: 1.65,
     fill: EMBER4,
 };
 /// A grunt's: over its head, about 1.35 m up (`tools/art-rig/eot/assets/grunt.py`).
@@ -57,8 +84,21 @@ const GRUNT_BAR: BarShape = BarShape {
     height_m: 1.35,
     fill: ESSENCE3,
 };
-/// A villager's: over its head, about 1.8 m up (`tools/art-rig/eot/assets/villager.py`).
-const VILLAGER_BAR: BarShape = BarShape {
+/// A brute's: over its hump, about 2.15 m up (`tools/art-rig/eot/assets/brute.py`).
+const BRUTE_BAR: BarShape = BarShape {
+    track_px: 24.0,
+    height_m: 2.15,
+    fill: ESSENCE3,
+};
+/// The Scavenger's: wide, as befits the boss, over the bones on its back, about 7 m up
+/// (`tools/art-rig/eot/assets/scavenger.py`).
+const SCAVENGER_BAR: BarShape = BarShape {
+    track_px: 72.0,
+    height_m: 7.0,
+    fill: ESSENCE3,
+};
+/// A villager's or fighter's: over its head, about 1.8 m up (`tools/art-rig/eot/assets/villager.py`).
+const UNIT_BAR: BarShape = BarShape {
     track_px: 18.0,
     height_m: 1.8,
     fill: EMBER4,
@@ -82,22 +122,35 @@ const FARM_BAR: BarShape = BarShape {
     fill: EMBER4,
 };
 
+/// What a bar floats over.
+#[derive(Debug, Clone, Copy)]
+enum Owner {
+    TownCenter(Age),
+    Building(Structure),
+    Monster(MonsterKind),
+    Node(ResourceKind),
+    Farm,
+    /// A villager or a fighter.
+    Unit,
+}
+
 impl BarShape {
-    /// The bar for an owner that is the Town center, a grunt, a tree or ore node, a farm, or
-    /// (none of those) a villager.
-    const fn of(building: bool, enemy: bool, node: Option<ResourceKind>, farm: bool) -> Self {
-        if building {
-            BUILDING_BAR
-        } else if enemy {
-            GRUNT_BAR
-        } else if farm {
-            FARM_BAR
-        } else {
-            match node {
-                Some(ResourceKind::Wood) => TREE_BAR,
-                Some(_) => ORE_BAR,
-                None => VILLAGER_BAR,
-            }
+    const fn of(owner: Owner) -> Self {
+        match owner {
+            Owner::TownCenter(Age::First) => TOWN_CENTER_BAR,
+            Owner::TownCenter(Age::Middle) => MIDDLE_AGE_TOWN_CENTER_BAR,
+            Owner::Building(
+                Structure::MiningCamp | Structure::FoodStorage | Structure::LumberjackCamp,
+            ) => CAMP_BAR,
+            Owner::Building(Structure::Barracks) => BARRACKS_BAR,
+            Owner::Building(Structure::Palisade) => PALISADE_BAR,
+            Owner::Monster(MonsterKind::Grunt) => GRUNT_BAR,
+            Owner::Monster(MonsterKind::Brute) => BRUTE_BAR,
+            Owner::Monster(MonsterKind::Scavenger) => SCAVENGER_BAR,
+            Owner::Node(ResourceKind::Wood) => TREE_BAR,
+            Owner::Node(_) => ORE_BAR,
+            Owner::Farm => FARM_BAR,
+            Owner::Unit => UNIT_BAR,
         }
     }
 
@@ -177,16 +230,37 @@ type MaybeWorn = (
 );
 
 /// What [`add_bars`] reads of a thing: its health, and what decides its bar's shape.
-type BarOwner = (Entity, Gauge, Has<TownCenter>, Has<Enemy>, Has<Fallen>);
+type BarOwner = (
+    Entity,
+    Gauge,
+    Option<&'static Age>,
+    Option<&'static Building>,
+    Option<&'static Enemy>,
+    Has<Fallen>,
+);
+
+/// What a thing with these components is; a unit if it has none of them.
+fn owner_of(
+    (_, node, farm): (Option<&Health>, Option<&ResourceNode>, Option<&Farm>),
+    age: Option<&Age>,
+    building: Option<&Building>,
+    enemy: Option<&Enemy>,
+) -> Owner {
+    age.map(|&age| Owner::TownCenter(age))
+        .or_else(|| building.map(|building| Owner::Building(building.kind)))
+        .or_else(|| enemy.map(|enemy| Owner::Monster(enemy.kind)))
+        .or_else(|| node.map(|node| Owner::Node(node.kind)))
+        .or_else(|| farm.map(|_| Owner::Farm))
+        .unwrap_or(Owner::Unit)
+}
 
 /// Gives each thing its bar the first time it is worn down. [`update_bars`] shows it.
 fn add_bars(mut commands: Commands, changed: Query<BarOwner, MaybeWorn>) {
-    for (owner, gauge, building, enemy, fallen) in &changed {
+    for (owner, gauge, age, building, enemy, fallen) in &changed {
         if !shown(health_of(gauge), fallen) {
             continue;
         }
-        let (_, node, farm) = gauge;
-        let shape = BarShape::of(building, enemy, node.map(|node| node.kind), farm.is_some());
+        let shape = BarShape::of(owner_of(gauge, age, building, enemy));
         // The bar inherits visibility from what it floats over; art (`world.rs`) gives that a
         // `Visibility` too, but not before this runs, nor at all in tests.
         commands.entity(owner).insert_if_new(Visibility::default());
@@ -262,16 +336,25 @@ mod tests {
     use bevy::prelude::*;
 
     use super::{
-        BAR_Z, BUILDING_BAR, BarShape, FARM_BAR, GRUNT_BAR, HealthBar, HealthBarFill,
-        HealthBarParts, HealthBarPlugin, ORE_BAR, TRACK_HEIGHT_PX, TREE_BAR, VILLAGER_BAR, fill_px,
+        BAR_Z, BARRACKS_BAR, BRUTE_BAR, BarShape, CAMP_BAR, FARM_BAR, GRUNT_BAR, HealthBar,
+        HealthBarFill, HealthBarParts, HealthBarPlugin, MIDDLE_AGE_TOWN_CENTER_BAR, ORE_BAR,
+        PALISADE_BAR, SCAVENGER_BAR, TOWN_CENTER_BAR, TRACK_HEIGHT_PX, TREE_BAR, UNIT_BAR, fill_px,
     };
-    use crate::economy::{Farm, ResourceKind, ResourceNode, Villager};
-    use crate::run::{Enemy, Fallen, Health, TownCenter};
+    use crate::buildings::{Building, Structure};
+    use crate::economy::{Farm, ResourceKind, ResourceNode, Unit};
+    use crate::monsters::{Enemy, MonsterKind};
+    use crate::run::{Age, Fallen, Health};
 
-    const EVERY_BAR: [BarShape; 6] = [
-        BUILDING_BAR,
+    const EVERY_BAR: [BarShape; 12] = [
+        MIDDLE_AGE_TOWN_CENTER_BAR,
+        CAMP_BAR,
+        BARRACKS_BAR,
+        PALISADE_BAR,
+        BRUTE_BAR,
+        SCAVENGER_BAR,
+        TOWN_CENTER_BAR,
         GRUNT_BAR,
-        VILLAGER_BAR,
+        UNIT_BAR,
         TREE_BAR,
         ORE_BAR,
         FARM_BAR,
@@ -336,7 +419,7 @@ mod tests {
         let grunt = app
             .world_mut()
             .spawn((
-                Enemy,
+                Enemy::default(),
                 Health::full(20.0),
                 Transform::from_xyz(10.0, 20.0, 0.5),
             ))
@@ -367,7 +450,7 @@ mod tests {
         let mut app = app();
         let grunt = app
             .world_mut()
-            .spawn((Enemy, Health::full(20.0), Transform::default()))
+            .spawn((Enemy::default(), Health::full(20.0), Transform::default()))
             .id();
         app.update();
         hurt(&mut app, grunt, 5.0);
@@ -386,13 +469,13 @@ mod tests {
         let mut app = app();
         let building = app
             .world_mut()
-            .spawn((TownCenter, Health::full(200.0), Transform::default()))
+            .spawn((Age::First, Health::full(200.0), Transform::default()))
             .id();
         app.update();
         hurt(&mut app, building, 190.0);
-        assert!((parts(&app, building).track_px - BUILDING_BAR.track_px).abs() < f32::EPSILON);
-        assert!((lift(&app, building) - BUILDING_BAR.lift_px()).abs() < f32::EPSILON);
-        assert!(BUILDING_BAR.lift_px() > VILLAGER_BAR.lift_px());
+        assert!((parts(&app, building).track_px - TOWN_CENTER_BAR.track_px).abs() < f32::EPSILON);
+        assert!((lift(&app, building) - TOWN_CENTER_BAR.lift_px()).abs() < f32::EPSILON);
+        assert!(TOWN_CENTER_BAR.lift_px() > UNIT_BAR.lift_px());
 
         assert_eq!(bar_count(&mut app), 1);
         let mut fills = app.world_mut().query_filtered::<(), With<HealthBarFill>>();
@@ -404,7 +487,7 @@ mod tests {
         let mut app = app();
         let villager = app
             .world_mut()
-            .spawn((Villager::default(), Transform::default()))
+            .spawn((Unit::default(), Transform::default()))
             .id();
         app.update();
         let health = *app
@@ -415,7 +498,7 @@ mod tests {
 
         hurt(&mut app, villager, health.max / 2.0);
         assert_eq!(bar(&app, villager).0, Visibility::Inherited);
-        assert!((lift(&app, villager) - VILLAGER_BAR.lift_px()).abs() < f32::EPSILON);
+        assert!((lift(&app, villager) - UNIT_BAR.lift_px()).abs() < f32::EPSILON);
     }
 
     #[test]
@@ -508,17 +591,40 @@ mod tests {
 
     #[test]
     fn each_kind_of_thing_gets_its_own_bar() {
-        assert_eq!(BarShape::of(true, false, None, false), BUILDING_BAR);
-        assert_eq!(BarShape::of(false, true, None, false), GRUNT_BAR);
-        assert_eq!(BarShape::of(false, false, None, false), VILLAGER_BAR);
-        assert_eq!(
-            BarShape::of(false, false, Some(ResourceKind::Wood), false),
-            TREE_BAR
-        );
-        assert_eq!(
-            BarShape::of(false, false, Some(ResourceKind::Iron), false),
-            ORE_BAR
-        );
-        assert_eq!(BarShape::of(false, false, None, true), FARM_BAR);
+        let mut app = app();
+        let mut owners = Vec::new();
+        for (age, shape) in [
+            (Age::First, TOWN_CENTER_BAR),
+            (Age::Middle, MIDDLE_AGE_TOWN_CENTER_BAR),
+        ] {
+            owners.push((app.world_mut().spawn(age).id(), shape));
+        }
+        for (kind, shape) in [
+            (Structure::MiningCamp, CAMP_BAR),
+            (Structure::FoodStorage, CAMP_BAR),
+            (Structure::LumberjackCamp, CAMP_BAR),
+            (Structure::Barracks, BARRACKS_BAR),
+            (Structure::Palisade, PALISADE_BAR),
+        ] {
+            owners.push((app.world_mut().spawn(Building::site(kind)).id(), shape));
+        }
+        for (kind, shape) in [
+            (MonsterKind::Grunt, GRUNT_BAR),
+            (MonsterKind::Brute, BRUTE_BAR),
+            (MonsterKind::Scavenger, SCAVENGER_BAR),
+        ] {
+            owners.push((app.world_mut().spawn(Enemy::new(kind)).id(), shape));
+        }
+        for &(owner, _) in &owners {
+            app.world_mut()
+                .entity_mut(owner)
+                .insert((Health::full(20.0), Transform::default()));
+            hurt(&mut app, owner, 10.0);
+        }
+
+        for (owner, shape) in owners {
+            assert!((lift(&app, owner) - shape.lift_px()).abs() < f32::EPSILON);
+            assert!((parts(&app, owner).track_px - shape.track_px).abs() < f32::EPSILON);
+        }
     }
 }

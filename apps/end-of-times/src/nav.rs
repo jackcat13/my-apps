@@ -3,9 +3,14 @@
 //! square base covers whole cells. Trees, ore nodes and the Town center block the cells they
 //! stand on; units walk round them. Farms are flat, so they block nothing: units walk over them.
 //!
+//! What the player puts up can also be a **barrier** to monsters ([`NavGrid::raise`]): ground they
+//! can only cross by breaking what stands there. A barrier counts as a detour of a given length,
+//! so monsters walk round one when there is a shorter way and break through when there is not.
+//! Palisades are barriers the player's own units walk through; camps and barracks stop both.
+//!
 //! Two ways to get somewhere:
-//! - **Grunts** all want the same place, the Town center, so one [`FlowField`] holds every
-//!   cell's walking distance to it. A grunt steps toward its lowest neighbour, looking a few cells
+//! - **Monsters** all want the same place, the Town center, so one [`FlowField`] holds every
+//!   cell's walking distance to it. A monster steps toward its lowest neighbour, looking a few cells
 //!   ahead so it walks straight lines rather than a staircase.
 //! - **Villagers** each want somewhere different, so each order runs an A* search
 //!   ([`find_path`]) and then pulls the path tight into a few straight legs.
@@ -27,7 +32,7 @@ pub(crate) const MAP_CELLS: i32 = 384;
 /// Half the map's width, in metres (one cell is one metre).
 pub(crate) const MAP_HALF_M: f32 = 192.0;
 
-const STRAIGHT: u32 = 10;
+pub(crate) const STRAIGHT: u32 = 10;
 const DIAGONAL: u32 = 14;
 /// Unreachable, in a [`FlowField`].
 const FAR: u32 = u32::MAX;
@@ -139,6 +144,15 @@ impl Footprint {
             .flat_map(move |y| (self.min.x..=self.max.x).map(move |x| IVec2::new(x, y)))
     }
 
+    /// The point of the footprint nearest to `ground`: `ground` itself when on it.
+    pub(crate) fn nearest_point(self, ground: Vec2) -> Vec2 {
+        let half = Vec2::splat(MAP_HALF_M);
+        let on_map = rotate(ground);
+        let low = self.min.as_vec2() - half;
+        let high = (self.max + IVec2::ONE).as_vec2() - half;
+        rotate(on_map.clamp(low, high))
+    }
+
     /// The ground point at the middle of the footprint.
     pub(crate) fn centre(self) -> Vec2 {
         rotate((self.min + self.max + IVec2::ONE).as_vec2() * 0.5 - Vec2::splat(MAP_HALF_M))
@@ -163,6 +177,14 @@ impl Footprint {
         let gap = (self.min - cell).max(cell - self.max).max(IVec2::ZERO);
         octile(gap)
     }
+}
+
+/// Who is walking: a palisade lets the player's own units through and stops monsters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum Side {
+    #[default]
+    Own,
+    Monsters,
 }
 
 /// The Town center's base.
@@ -192,6 +214,9 @@ fn octile(gap: IVec2) -> u32 {
 #[derive(Resource, Debug, Clone)]
 pub(crate) struct NavGrid {
     blocked: Vec<u8>,
+    /// For each cell, how much longer a way through it is to a monster, which has to break what
+    /// stands there first. 0 where there is nothing to break.
+    barriers: Vec<u32>,
     /// Tells this grid from every other one made, whose versions count up from the same start.
     id: u64,
     version: u64,
@@ -209,6 +234,7 @@ impl Default for NavGrid {
         let cells = usize::try_from(MAP_CELLS * MAP_CELLS).unwrap_or(0);
         Self {
             blocked: vec![0; cells],
+            barriers: vec![0; cells],
             id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
             version: 0,
             rebuild_from: 0,
@@ -236,15 +262,70 @@ impl NavGrid {
         Self::index(cell).and_then(|i| self.blocked.get(i)) == Some(&0)
     }
 
-    /// Every cell of `footprint` is on the map and free.
+    /// How much longer it makes a monster's way to go through `cell`: 0 on open ground, `None`
+    /// where it can neither walk nor break through.
+    fn toll(&self, cell: IVec2) -> Option<u32> {
+        let index = Self::index(cell)?;
+        match (self.barriers.get(index)?, self.blocked.get(index)?) {
+            (0, 0) => Some(0),
+            (0, _) => None,
+            (&barrier, _) => Some(barrier),
+        }
+    }
+
+    /// Whether `side` can walk onto `cell` as things stand.
+    pub(crate) fn is_open(&self, cell: IVec2, side: Side) -> bool {
+        match side {
+            Side::Own => self.is_free(cell),
+            Side::Monsters => self.toll(cell) == Some(0),
+        }
+    }
+
+    /// Every cell of `footprint` is on the map with nothing standing on it, so something can be
+    /// put up there.
     pub(crate) fn fits(&self, footprint: Footprint) -> bool {
-        footprint.cells().all(|cell| self.is_free(cell))
+        footprint
+            .cells()
+            .all(|cell| self.is_free(cell) && self.toll(cell) == Some(0))
+    }
+
+    /// Puts up a barrier monsters have to break: going through one of its cells counts as `toll`
+    /// more of a walk to them ([`STRAIGHT`] a metre). A `solid` one stops the player's own units
+    /// as well.
+    pub(crate) fn raise(&mut self, footprint: Footprint, toll: u32, solid: bool) {
+        for index in footprint.cells().filter_map(Self::index) {
+            if let Some(barrier) = self.barriers.get_mut(index) {
+                *barrier = toll;
+            }
+        }
+        if solid {
+            self.block(footprint);
+        }
+        self.changed_everywhere();
+    }
+
+    /// Takes away a barrier put up by [`NavGrid::raise`].
+    pub(crate) fn raze(&mut self, footprint: Footprint, solid: bool) {
+        for index in footprint.cells().filter_map(Self::index) {
+            if let Some(barrier) = self.barriers.get_mut(index) {
+                *barrier = 0;
+            }
+        }
+        if solid {
+            self.unblock(footprint);
+        } else {
+            self.version += 1;
+            let version = self.version;
+            self.opened
+                .extend(footprint.cells().map(|cell| (version, cell)));
+        }
     }
 
     /// Frees every cell, for a new map. Unlike a fresh [`NavGrid::default`], the version keeps
     /// counting on, so a [`FlowField`] left over from the last map can never pass for current.
     pub(crate) fn clear(&mut self) {
         self.blocked.fill(0);
+        self.barriers.fill(0);
         self.changed_everywhere();
     }
 
@@ -297,8 +378,27 @@ impl NavGrid {
         Some(self.opened.iter().skip(newer).map(|&(_, cell)| cell))
     }
 
-    /// The neighbours of `cell` a unit can step to, and what each step costs: free cells, and
-    /// diagonals only where both cells beside the step are free too.
+    /// The neighbours of `cell` a monster can make for, and what each step costs without what is
+    /// in the way: open ground as in [`NavGrid::steps`], and barriers, which are only gone into
+    /// and out of straight on.
+    fn monster_steps(&self, cell: IVec2) -> impl Iterator<Item = (IVec2, u32)> + '_ {
+        let open = move |cell| self.is_open(cell, Side::Monsters);
+        NEIGHBOURS.into_iter().filter_map(move |(offset, cost)| {
+            let next = cell + offset;
+            let passable = if offset.x == 0 || offset.y == 0 {
+                self.toll(next).is_some()
+            } else {
+                open(cell)
+                    && open(next)
+                    && open(cell + IVec2::new(offset.x, 0))
+                    && open(cell + IVec2::new(0, offset.y))
+            };
+            passable.then_some((next, cost))
+        })
+    }
+
+    /// The neighbours of `cell` one of the player's units can step to, and what each step costs:
+    /// free cells, and diagonals only where both cells beside the step are free too.
     fn steps(&self, cell: IVec2) -> impl Iterator<Item = (IVec2, u32)> + '_ {
         NEIGHBOURS.into_iter().filter_map(move |(offset, cost)| {
             let next = cell + offset;
@@ -310,22 +410,28 @@ impl NavGrid {
         })
     }
 
-    /// Whether a unit can walk straight from `from` to `to` without crossing a blocked cell. The
+    /// Whether one of the player's units can walk straight from `from` to `to`
+    /// ([`NavGrid::clear_line_for`]).
+    pub(crate) fn clear_line(&self, from: Vec2, to: Vec2) -> bool {
+        self.clear_line_for(Side::Own, from, to)
+    }
+
+    /// Whether `side` can walk straight from `from` to `to` without crossing a blocked cell. The
     /// cell `from` stands in doesn't count, so a unit caught on a cell that just got blocked can
     /// still walk out of it.
-    pub(crate) fn clear_line(&self, from: Vec2, to: Vec2) -> bool {
+    pub(crate) fn clear_line_for(&self, side: Side, from: Vec2, to: Vec2) -> bool {
         let start = cell_of(from);
         let length = from.distance(to);
         let mut travelled = 0.0;
         while travelled < length {
             let cell = cell_of(from.lerp(to, travelled / length));
-            if cell != start && !self.is_free(cell) {
+            if cell != start && !self.is_open(cell, side) {
                 return false;
             }
             travelled += LINE_STEP_M;
         }
         let end = cell_of(to);
-        end == start || self.is_free(end)
+        end == start || self.is_open(end, side)
     }
 
     /// The free cell nearest `cell` (itself if it is free), searching rings out to `reach` cells.
@@ -366,7 +472,16 @@ fn ring_cells(centre: IVec2, ring: i32) -> impl Iterator<Item = IVec2> {
     })
 }
 
-/// Every cell's walking cost to the Town center, for grunts. Kept up to date with the
+/// What a monster making for the Town center does next.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Way {
+    /// Walk straight at that point.
+    Walk(Vec2),
+    /// Break what stands on that cell, right beside it.
+    Break(IVec2),
+}
+
+/// Every cell's walking cost to the Town center, for monsters. Kept up to date with the
 /// [`NavGrid`] as it changes.
 #[derive(Resource, Debug, Default)]
 pub(crate) struct FlowField {
@@ -408,7 +523,10 @@ impl FlowField {
             min: goal.min - IVec2::ONE,
             max: goal.max + IVec2::ONE,
         };
-        for cell in ring.cells().filter(|&c| goal.touches(c) && grid.is_free(c)) {
+        for cell in ring
+            .cells()
+            .filter(|&c| goal.touches(c) && grid.is_open(c, Side::Monsters))
+        {
             if let Some(i) = NavGrid::index(cell) {
                 self.distance[i] = 0;
                 open.push(Reverse((0, i)));
@@ -428,14 +546,14 @@ impl FlowField {
         for y in -1..=1 {
             for x in -1..=1 {
                 let near = cell + IVec2::new(x, y);
-                let Some(i) = NavGrid::index(near).filter(|_| grid.is_free(near)) else {
+                let Some(i) = NavGrid::index(near).filter(|_| grid.toll(near).is_some()) else {
                     continue;
                 };
                 let best = if goal.touches(near) {
                     0
                 } else {
-                    grid.steps(near)
-                        .map(|(next, step)| self.distance(next).saturating_add(step))
+                    grid.monster_steps(near)
+                        .map(|(next, step)| self.through(grid, next).saturating_add(step))
                         .min()
                         .unwrap_or(FAR)
                 };
@@ -454,11 +572,14 @@ impl FlowField {
             if cost > self.distance[i] {
                 continue;
             }
-            for (next, step) in grid.steps(NavGrid::cell_at(i)) {
+            let cell = NavGrid::cell_at(i);
+            // Whoever comes this way has to get through this cell first.
+            let toll = grid.toll(cell).unwrap_or(0);
+            for (next, step) in grid.monster_steps(cell) {
                 let Some(j) = NavGrid::index(next) else {
                     continue;
                 };
-                let through = cost + step;
+                let through = cost.saturating_add(step).saturating_add(toll);
                 if through < self.distance[j] {
                     self.distance[j] = through;
                     open.push(Reverse((through, j)));
@@ -473,38 +594,50 @@ impl FlowField {
             .unwrap_or(FAR)
     }
 
+    /// The cost from `cell` on, counting what it takes to get into it.
+    fn through(&self, grid: &NavGrid, cell: IVec2) -> u32 {
+        self.distance(cell)
+            .saturating_add(grid.toll(cell).unwrap_or(FAR))
+    }
+
     /// The neighbour of `cell` one step nearer the goal, if any.
     fn downhill(&self, grid: &NavGrid, cell: IVec2) -> Option<IVec2> {
         let here = self.distance(cell);
-        let candidates: Vec<(IVec2, u32)> = if grid.is_free(cell) {
-            grid.steps(cell).collect()
+        let candidates: Vec<IVec2> = if grid.toll(cell).is_some() {
+            grid.monster_steps(cell).map(|(next, _)| next).collect()
         } else {
             // Standing on a blocked cell (spawned in a wood, or pushed there): any
             // free neighbour will do as a way out.
             NEIGHBOURS
                 .iter()
-                .map(|&(offset, cost)| (cell + offset, cost))
-                .filter(|&(next, _)| grid.is_free(next))
+                .map(|&(offset, _)| cell + offset)
+                .filter(|&next| grid.is_open(next, Side::Monsters))
                 .collect()
         };
         candidates
             .into_iter()
-            .map(|(next, _)| (next, self.distance(next)))
+            .map(|next| (next, self.through(grid, next)))
             .filter(|&(_, distance)| distance < here)
             .min_by_key(|&(_, distance)| distance)
             .map(|(next, _)| next)
     }
 
-    /// Where a grunt standing at `from` should head next: the furthest of the next few cells
-    /// downhill it can walk to in a straight line. `None` when no way leads to the building from
-    /// there (or it is already beside it).
-    pub(crate) fn waypoint(&self, grid: &NavGrid, from: Vec2) -> Option<Vec2> {
+    /// What a monster standing at `from` does next: walk to the furthest of the next few cells
+    /// downhill it can reach in a straight line, or break the barrier right in front of it.
+    /// `None` when no way leads to the building from there (or it is already beside it).
+    pub(crate) fn way(&self, grid: &NavGrid, from: Vec2) -> Option<Way> {
         let mut cell = cell_of(from);
         let mut ahead = Vec::with_capacity(LOOKAHEAD);
         while ahead.len() < LOOKAHEAD {
             let Some(next) = self.downhill(grid, cell) else {
                 break;
             };
+            if !grid.is_open(next, Side::Monsters) {
+                if ahead.is_empty() {
+                    return Some(Way::Break(next));
+                }
+                break;
+            }
             ahead.push(next);
             cell = next;
             if self.distance(next) == 0 {
@@ -516,9 +649,9 @@ impl FlowField {
             .iter()
             .rev()
             .map(|&c| cell_centre(c))
-            .find(|&point| grid.clear_line(from, point))
+            .find(|&point| grid.clear_line_for(Side::Monsters, from, point))
             .unwrap_or_else(|| cell_centre(first));
-        Some(target)
+        Some(Way::Walk(target))
     }
 }
 
@@ -657,8 +790,8 @@ mod tests {
     use bevy::prelude::*;
 
     use super::{
-        FlowField, Footprint, Goal, MAP_CELLS, NavGrid, building_footprint, cell_centre, cell_of,
-        find_path, rotate,
+        FlowField, Footprint, Goal, MAP_CELLS, NavGrid, Side, Way, building_footprint, cell_centre,
+        cell_of, find_path, rotate,
     };
     use crate::iso::square_distance;
     use crate::map::SplitMix64;
@@ -672,7 +805,7 @@ mod tests {
 
     fn walk_flow(field: &FlowField, grid: &NavGrid, mut at: Vec2) -> Vec2 {
         for _ in 0..400 {
-            let Some(next) = field.waypoint(grid, at) else {
+            let Some(Way::Walk(next)) = field.way(grid, at) else {
                 break;
             };
             at = next;
@@ -738,7 +871,9 @@ mod tests {
         field.compute(&grid, building_footprint());
 
         let from = Vec2::new(-40.0, 10.0);
-        let next = field.waypoint(&grid, from).expect("open ground leads in");
+        let Some(Way::Walk(next)) = field.way(&grid, from) else {
+            panic!("open ground leads in");
+        };
         assert!(next.distance(from) > 4.0, "looked ahead to {next}");
         assert!(next.length() < from.length());
     }
@@ -758,10 +893,7 @@ mod tests {
         }
         let mut field = FlowField::default();
         field.compute(&grid, building_footprint());
-        assert_eq!(
-            field.waypoint(&grid, cell_centre(IVec2::new(302, 302))),
-            None
-        );
+        assert_eq!(field.way(&grid, cell_centre(IVec2::new(302, 302))), None);
     }
 
     #[test]
@@ -905,5 +1037,61 @@ mod tests {
         second.block(Footprint::square(IVec2::new(100, 100), 40));
         assert_eq!(second.version, first.version);
         assert_caught_up(&mut field, &second);
+    }
+
+    /// A wall across the way in along +X, `half` cells to either side of it, that monsters can
+    /// break through.
+    fn walled_off(half: i32) -> (NavGrid, Footprint) {
+        let mut grid = grid_with_building();
+        let wall = Footprint {
+            min: IVec2::new(205, 192 - half),
+            max: IVec2::new(205, 192 + half),
+        };
+        grid.raise(wall, 15 * super::STRAIGHT, false);
+        (grid, wall)
+    }
+
+    /// Follows the flow in from beyond the wall, to the cell it breaks through, if any.
+    fn breaks_at(grid: &NavGrid) -> Option<IVec2> {
+        let mut field = FlowField::default();
+        field.compute(grid, building_footprint());
+        let mut at = cell_centre(IVec2::new(215, 192));
+        for _ in 0..400 {
+            match field.way(grid, at)? {
+                Way::Walk(next) => at = next,
+                Way::Break(cell) => return Some(cell),
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn monsters_walk_round_a_short_wall_and_break_through_a_long_one() {
+        let (short, _) = walled_off(5);
+        assert_eq!(breaks_at(&short), None);
+        let (long, wall) = walled_off(40);
+        let cell = breaks_at(&long).expect("going round is too long");
+        assert!(wall.contains(cell));
+    }
+
+    #[test]
+    fn a_fallen_section_lets_monsters_through() {
+        let (mut grid, _) = walled_off(40);
+        grid.raze(Footprint::cell(IVec2::new(205, 192)), false);
+        assert_eq!(breaks_at(&grid), None);
+    }
+
+    #[test]
+    fn the_players_units_walk_through_a_palisade_and_round_a_camp() {
+        let (mut grid, wall) = walled_off(40);
+        let (inside, outside) = (IVec2::new(202, 192), IVec2::new(208, 192));
+        let (from, to) = (cell_centre(inside), cell_centre(outside));
+        assert!(grid.clear_line_for(Side::Own, from, to));
+        assert!(!grid.clear_line_for(Side::Monsters, from, to));
+        grid.raze(wall, false);
+        grid.raise(wall, 15 * super::STRAIGHT, true);
+        assert!(!grid.clear_line_for(Side::Own, from, to));
+        grid.raze(wall, true);
+        assert!(grid.clear_line_for(Side::Monsters, from, to));
     }
 }

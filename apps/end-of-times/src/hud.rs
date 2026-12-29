@@ -13,7 +13,8 @@ use bevy::text::{FontSize, FontSmoothing};
 use bevy::window::{PrimaryWindow, Window};
 
 use crate::iso::GroundPosition;
-use crate::run::{AppState, Enemy};
+use crate::monsters::Enemy;
+use crate::run::AppState;
 
 const PIXEL_FONT: &str = "fonts/PressStart2P-Regular.ttf";
 const TEXT_PRIMARY: Color = Color::srgb(0.93, 0.89, 0.95);
@@ -40,8 +41,8 @@ const MARKER_Z: f32 = 100.0;
 const DISTANCE_TEXT_INSET: f32 = 20.0;
 
 /// Time elapsed since the current run started; reset on every `OnEnter(AppState::InRun)` and
-/// ticked every frame while in that state, independent of `run::EnemySpawnTimer`'s own elapsed
-/// tracking (which drives spawn-rate ramping, not display).
+/// ticked every frame while in that state, independent of the elapsed time `monsters.rs`
+/// keeps to pace its spawns.
 #[derive(Resource, Debug, Default)]
 struct RunElapsed(Duration);
 
@@ -213,7 +214,7 @@ fn update_timer_text(elapsed: Res<RunElapsed>, mut texts: Query<&mut Text, With<
 /// Projects the closest enemy's world position to the screen edge (clamped so the marker never
 /// leaves the visible window), and points the marker at it — a classic off-screen-threat
 /// indicator, since enemies spend most of a run outside the camera's view given how large
-/// `run::ENEMY_SPAWN_RADIUS` is.
+/// `monsters::ENEMY_SPAWN_RADIUS` is.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy query tuple reads clearly as-is; a type alias would just hide the With/\
@@ -301,7 +302,7 @@ fn update_enemy_marker(
     *text_visibility = Visibility::Visible;
     #[expect(
         clippy::cast_possible_truncation,
-        reason = "no grunt spawns more than a few hundred metres out, far inside i64; a \
+        reason = "no monster spawns more than a few hundred metres out, far inside i64; a \
                    fractional metre doesn't matter for this HUD readout"
     )]
     {
