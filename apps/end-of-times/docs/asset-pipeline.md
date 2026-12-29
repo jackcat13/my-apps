@@ -55,7 +55,7 @@ besides Blender itself.
 | `world/town_center.ron` | — | Pivots of both building layers, flame positions | `art.rs` |
 | `units/grunt.png` + `.atlas.ron` | 28 × 8 frames | The grunt: idle, walk, attack, death, in 8 directions | `world.rs::dress_monsters` |
 | `units/brute.png`, `units/scavenger.png` + `.atlas.ron` | 8 directions | The brute and the Scavenger, with the grunt's four clips | `world.rs::dress_monsters` |
-| `units/villager.png` + `.atlas.ron` | 8 directions | The villager: idle, walk, work (pick swing), carry (sack), death, in 8 directions | `world.rs::dress_units` |
+| `units/villager.png` + `.atlas.ron` | 8 directions | The villager: idle, walk, work (pick swing), farm (hoe), carry (sack), death, in 8 directions | `world.rs::dress_units` |
 | `units/fighter.png` + `.atlas.ron` | 8 directions | The fighter, with spear and round shield | `world.rs::dress_units` |
 | `world/trees.png` + `.atlas.ron` | 4 stills | Two oaks, a pine and a dead snag | `world.rs::dress_resource_nodes` |
 | `world/ores.png` + `.atlas.ron` | 5 stills | One rock heap per ore: stone, coal, copper, iron, gold (clip = `ResourceKind` name, lower case) | `world.rs::dress_resource_nodes` |
@@ -63,6 +63,7 @@ besides Blender itself.
 | `world/camps.png` + `.atlas.ron` | 4 stills | The staked `site`, then the mining camp, food storage and lumberjack camp | `world.rs::dress_buildings` |
 | `world/barracks.png` + `.atlas.ron` | 2 stills | Its `site`, then the barracks | `world.rs::dress_buildings` |
 | `world/palisade.png` + `.atlas.ron` | 4 stills | One 1 m section: `site`, `along_x`, `along_y`, `corner` | `world.rs::dress_buildings` |
+| `ui/cursor_{pointer,finger,sword}.png` | 32×32 | The mouse cursors, drawn pixel by pixel in `cursors.py`; the hotspots are in `src/cursor.rs` | `cursor.rs` |
 
 Sizes marked ~ are cropped to the content at bake time; the manifest records the real size and
 pivot, so nothing in the game hard-codes them.
@@ -260,8 +261,10 @@ and a sack on the chest is shown only in `carry` (the pick is hidden there), bot
 clip's `effects`.
 
 - `walk` and `carry` share one 0.8 s stride cycle at 1.5 m/s, 8 frames at 10 fps.
-- `work` is a one-handed overhead pick strike, 6 frames at 9 fps, played for every kind of
-  gathering and building.
+- `work` is a one-handed overhead pick strike, 6 frames at 9 fps, played for building and every
+  kind of gathering but farming.
+- `farm` is a two-handed hoe stroke, 8 fps, played while the villager stands on a farm's plot. The pick
+  is hidden and the hoe shown.
 - Its colours are chosen against the ground (§4.7): the tunic and face are lighter than any
   ground plate and the legs are cool, so no large part of the body shares a ground colour.
 

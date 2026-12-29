@@ -389,7 +389,7 @@ fn spawn_panel(root: &mut ChildSpawnerCommands, font: &Handle<Font>) {
             })
             .with_children(|column| {
                 for (action, label) in [(ScreenAction::Buy, "BUY"), (ScreenAction::Back, "BACK")] {
-                    spawn_button(column, font, label, true).insert(action);
+                    spawn_button(column, font, label).insert(action);
                 }
             });
     });

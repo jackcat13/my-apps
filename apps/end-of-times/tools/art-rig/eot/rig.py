@@ -171,6 +171,52 @@ def side_fk(bones: Sequence[BoneSpec], pose: Pose) -> dict[str, tuple[Vector, Ve
     return out
 
 
+def _rest_frame(spec: BoneSpec) -> Matrix:
+    """The bone's rest axes as columns, rolled as ``build_armature`` rolls them."""
+    along = (Vector(spec.tail) - Vector(spec.head)).normalized()
+    front = Vector((0.0, -1.0, 0.0)).cross(along).normalized()
+    return Matrix((along.cross(front), along, front)).transposed()
+
+
+def space_fk(bones: Sequence[BoneSpec], pose: Pose) -> dict[str, tuple[Vector, Matrix]]:
+    """Forward kinematics in 3D: each bone's posed head, and how far it has turned from rest.
+
+    ``bones`` must list parents before children.
+    """
+    spec = {b.name: b for b in bones}
+    out: dict[str, tuple[Vector, Matrix]] = {}
+    for b in bones:
+        rest = _rest_frame(b)
+        own = Euler(pose.rotation.get(b.name, (0.0, 0.0, 0.0)), "XYZ").to_matrix()
+        head = Vector(b.head) + Vector(pose.offset.get(b.name, (0.0, 0.0, 0.0)))
+        turn = rest @ own @ rest.transposed()
+        if b.parent is not None:
+            parent_head, parent_turn = out[b.parent]
+            head = parent_head + parent_turn @ (head - Vector(spec[b.parent].head))
+            turn = parent_turn @ turn
+        out[b.name] = (head, turn)
+    return out
+
+
+def reach(pose: Pose, bones: Sequence[BoneSpec], upper: str, lower: str, target: Vector, bend: Vector, extra: float = 0.0) -> None:
+    """Turn a two-bone limb so its end (``extra`` metres past ``lower``'s tail) comes to
+    ``target``, its middle joint pushed towards ``bend``. Too far a target is reached for."""
+    spec = {b.name: b for b in bones}
+    upper_length = (Vector(spec[upper].tail) - Vector(spec[upper].head)).length
+    lower_length = (Vector(spec[lower].tail) - Vector(spec[lower].head)).length + extra
+    root = space_fk(bones, pose)[upper][0]
+    delta = target - root
+    along = delta.normalized()
+    distance = max(min(delta.length, upper_length + lower_length - 1e-4), abs(upper_length - lower_length) + 1e-4)
+    forward = (upper_length**2 + distance**2 - lower_length**2) / (2.0 * distance)
+    side = (bend - along * bend.dot(along)).normalized()
+    middle = root + along * forward + side * math.sqrt(max(0.0, upper_length**2 - forward**2))
+    for name, direction in ((upper, middle - root), (lower, root + along * distance - middle)):
+        parent_turn = space_fk(bones, pose)[spec[name].parent][1]
+        local = (parent_turn @ _rest_frame(spec[name])).transposed() @ direction
+        pose.rotation[name] = tuple(Vector((0.0, 1.0, 0.0)).rotation_difference(local).to_euler("XYZ"))
+
+
 def settle(pose: Pose, bones: Sequence[BoneSpec], chain: Sequence[tuple[str, float, float]], floor: float = 0.0) -> None:
     """Swing each bone of ``chain`` (root first) just enough that its far end stays ``margin``
     above the floor: limbs, heads and tails come to rest on the ground instead of sinking in.

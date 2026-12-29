@@ -1,7 +1,8 @@
 //! Health bars over whatever has been worn down, the way real-time strategy games draw them: a
 //! short bar floating over it, filled with the share of its health it has left. That is the
 //! [`Health`] of the Town center, buildings, units and monsters, what a tree or ore node still holds
-//! ([`ResourceNode::health`]), and how far a farm is built ([`Farm::health`]). Untouched things
+//! ([`ResourceNode::health`]), and how far a farm is built, then how
+//! much food is left in it ([`Farm::health`]). Untouched things
 //! carry no bar, so a glance at the field shows what is hurt, half-felled or going up. The exact
 //! figure is in the selection panel (`control.rs`).
 //!

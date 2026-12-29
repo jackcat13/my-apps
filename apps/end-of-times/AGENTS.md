@@ -17,6 +17,8 @@ Isometric pixel-art base-building survival game with run-based incremental meta-
   to install its own global `tracing` subscriber, which conflicts with the one `main.rs`
   already installs via `tracing_subscriber::fmt().init()` (the repo's standard for every app);
   left enabled, it logs a confusing "could not set global logger" error on every startup.
+  `sys-locale` (already in the tree through Bevy) reads the system's language, to guess whether
+  the camera's keys are printed WASD or ZQSD; the standard library has no way to.
 
 ## Architecture
 
@@ -55,7 +57,14 @@ Isometric pixel-art base-building survival game with run-based incremental meta-
     stand on it. It runs in every state, so a new marker only needs spawning to be drawn.
   - `menu.rs`: the main menu is a live scene, not a picture. It spawns the run's own Town center
     (`run::town_center`) and idling grunts, frames them at a whole-number zoom, and lays the
-    column out on a 2 px grid, using `UiScale` to match the scene's pixels. It opens the skill tree.
+    column out on a 2 px grid, using `UiScale` to match the scene's pixels. It opens the skill tree and
+    the settings.
+  - `settings.rs`: the settings panel, over a run (paused meanwhile) or the menu: every control.
+    It lists `control::shortcuts()`, so a new command shows up there by itself.
+  - `keys.rs`: which letters were typed (`Typed`) and how the keyboard is laid out (`Layout`).
+    Shortcuts go by the letter printed on the key; the camera's keys go by position. A new
+    shortcut's letter must be in `LATIN` and not one of WASDZQ (tests check both).
+  - `cursor.rs`: draws the mouse cursor `control.rs` picks (`Cursor`: pointer, finger, sword).
   - `map.rs`: the run's map, generated from a seed (logged at run start) with hand-written Perlin
     noise and `SplitMix64`: forests, ore veins of stone, coal, copper, iron and gold, a clearing
     round the Town center with wood and stone guaranteed near it. 384×384 one-metre cells.
@@ -69,7 +78,7 @@ Isometric pixel-art base-building survival game with run-based incremental meta-
     new grid, still rebuilds it.
   - `economy.rs`: the stock and the player's units. Villagers and fighters are both `Unit`s, told
     apart by `Role`. Villagers gather, carry 10 to the nearest building that takes it, build and
-    farm; both chase and fight monsters, a blow per swing of the work clip. Also farms and training
+    farm (standing on the plot, which holds 300 food and is gone once reaped); both chase and fight monsters, a blow per swing of the work clip. Also farms and training
     villagers at the Town center. Plays out `Order`, `TrainVillager` and `PlaceFarm` messages, so
     its tests need no mouse.
   - `crowd.rs`: units can't stand in one another. Every unit (0.3 m) and monster (0.35 or 0.5 m, a boss 1.2 m) has
@@ -91,16 +100,18 @@ Isometric pixel-art base-building survival game with run-based incremental meta-
     selected units to fight it. A monster, a tree, an ore node or a building can be clicked to look at it; a click tries
     units first, then what stands (buildings, trees, ores), then flat farms. The panel gives the
     exact health of the single thing selected: `HP current/max`, or for a tree or ore node what it
-    still holds (`WOOD 41/60`). It also draws the selection's overlays, among them a faint dotted
+    still holds (`WOOD 41/60`), and what the selected villagers carry (`WOOD 6/10`). It also draws the selection's overlays, among them a faint dotted
     line from each selected busy unit to what it works on (or where it walks), with a cross lying
-    flat on the target. `Command::key` holds the hotkeys.
+    flat on the target. `Command::key` holds the
+    commands' letters; `H` selects the Town center and `I` the next idle villager. It also picks
+    the mouse cursor.
   - `xray.rs`: shows units and monsters through what stands in front of them (trees, ore
     heaps, the Town center, buildings, bosses) as dithered, palette-coloured silhouettes. It measures cover on the
     drawn pixels of the loaded sheets, so like `world.rs` it is added only in `run`, never under
     `MinimalPlugins` (its tests insert the image assets by hand). Bosses get no silhouette.
   - `health_bar.rs`: AoE2-style bars over every entity that is worn down (hidden when untouched
     or fallen): the Town center, buildings, units and monsters by their `Health`, trees and ore nodes by
-    what they still hold (`ResourceNode::health`), farms by how far they are built
+    what they still hold (`ResourceNode::health`), farms by how far they are built, then by the food left
     (`Farm::health`, AoE2 construction-site style). Whole-pixel flat-colour sprites parented to
     their owner at a fixed z above the xray silhouettes, spawned only the first time an owner is
     worn down (a map holds ~21k deposits). The fill takes the side's xray tint (torch orange for
@@ -112,7 +123,7 @@ Isometric pixel-art base-building survival game with run-based incremental meta-
     middle must allow for `MonsterStats::extra_width`, and `crowd.rs`'s `BUCKET_M` for its body.
   - `palette.rs`: the UI's exact palette colours, shared by the menu and the run's panels.
   - `hud.rs` (run clock, nearest-enemy marker, FPS counter),
-    `camera.rs` (panning, clamped to the spawn ring, and the reset to 1:1 over the building
+    `camera.rs` (panning, clamped to the spawn ring, `LookAt` for what is out of sight, and the reset to 1:1 over the building
     when a run starts), `save.rs` (Dark essence and the skills bought), and `testing.rs` (what the
     tests of several modules share to drive a run headless). `testing::whole_game` builds the game
     with its real screens, but no window, GPU or sound: a new screen or panel belongs in a test that
@@ -147,8 +158,8 @@ draws it, and `tools/art-rig/README.md` for the commands.
 - **Bake** from the repo root:
   `blender -b --factory-startup -P apps/end-of-times/tools/art-rig/bake.py -- all` (or one asset:
   `ground`, `town_center`, `town_center_middle_age`, `grunt`, `brute`, `scavenger`, `villager`,
-  `fighter`, `trees`, `ores`, `farm`, `camps`, `barracks`, `palisade`). Outputs are committed under `assets/images/world/` and
-  `assets/images/units/`. A bake runs Blender in background mode (no window); it is how art is
+  `fighter`, `trees`, `ores`, `farm`, `camps`, `barracks`, `palisade`, `cursors`). Outputs are committed under
+  `assets/images/world/`, `assets/images/units/` and `assets/images/ui/`. A bake runs Blender in background mode (no window); it is how art is
   made, and is separate from running the game, which "Verification" below rules out.
 - **Change art in the Python, never in the PNGs or manifests**: the next bake overwrites them.
   After a bake, look at `tools/art-rig/.cache/preview/<asset>.png`, then run the gate.

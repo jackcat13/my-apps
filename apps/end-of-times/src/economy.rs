@@ -5,8 +5,9 @@
 //! carries [`CARRY_CAPACITY`], walks the load to the nearest place that takes it (the Town center,
 //! or a camp: `buildings.rs`) and drops it into the [`Stock`], then goes back for more. A tree or
 //! node that runs out disappears, and its villager moves on to the nearest one of the same kind.
-//! Farms are built by villagers for wood and give food for ever, one farmer at a time. The Town
-//! center trains more villagers for food.
+//! Farms are built by villagers for wood and worked by one farmer at a time, who stands on the
+//! plot. Every unit of food taken wears the farm down, and it disappears once it has given
+//! [`FARM_FOOD`]. The Town center trains more villagers for food.
 //!
 //! Villagers and fighters are both [`Unit`]s, told apart by their [`Role`]. A unit sent at a
 //! monster chases it and, once in reach, hits it once a swing ([`Role::damage`]), which turns the
@@ -80,7 +81,7 @@ impl ResourceKind {
         }
     }
 
-    /// How much one tree or ore node holds. Farms never run out.
+    /// How much one tree or ore node holds. A farm gives [`FARM_FOOD`].
     pub(crate) const fn per_node(self) -> u32 {
         match self {
             Self::Food => 0,
@@ -129,6 +130,9 @@ const FARM_BUILD_SECS: f32 = 15.0;
 pub(crate) const VILLAGER_HEALTH: Health = Health::full(25.0);
 /// A built farm's health, which a construction site gains as it is built: [`Farm::health`].
 const FARM_MAX_HEALTH: f32 = 100.0;
+/// How much food a farm gives before it is worn out: ten minutes of one farmer's work, without
+/// the walks to unload.
+const FARM_FOOD: u16 = 300;
 /// A farm is this many cells each way.
 pub(crate) const FARM_CELLS: i32 = 3;
 /// No farm cell's centre may lie closer to the building's centre than this
@@ -254,11 +258,14 @@ impl ResourceNode {
     }
 }
 
-/// A farm: a construction site until villagers have built it, then a field giving food for ever.
+/// A farm: a construction site until villagers have built it, then a field that gives
+/// [`FARM_FOOD`], wearing down as it does.
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq)]
 pub(crate) struct Farm {
     /// From 0 when laid out to 1 when built.
     pub(crate) progress: f32,
+    /// Food gathered from it so far.
+    pub(crate) reaped: u16,
 }
 
 impl Farm {
@@ -267,12 +274,18 @@ impl Farm {
     }
 
     /// Its health, gained as it is built, the way a construction site's is in real-time strategy
-    /// games: one point when laid out, all of it once built. Nothing hurts farms yet.
+    /// games: one point when laid out, all of it once built. Gathering then takes it away again,
+    /// down to nothing once the farm has given all its food.
     pub(crate) fn health(self) -> Health {
+        let worn = f32::from(self.reaped) / f32::from(FARM_FOOD);
         Health {
-            current: (FARM_MAX_HEALTH * self.progress).max(1.0),
+            current: (FARM_MAX_HEALTH * (self.progress - worn)).max(1.0),
             max: FARM_MAX_HEALTH,
         }
+    }
+
+    fn is_worn_out(self) -> bool {
+        self.reaped >= FARM_FOOD
     }
 }
 
@@ -288,7 +301,7 @@ pub(crate) struct Load {
 pub(crate) enum Leg {
     /// Walking out to what it gathers.
     Out,
-    /// Gathering, standing beside it.
+    /// Gathering, standing beside it, or on it if it is a farm.
     Work,
     /// Carrying a load back to the Town center or a camp.
     Back,
@@ -346,7 +359,7 @@ pub(crate) enum Task {
     Idle,
     /// Walking somewhere, then idling there.
     Walk,
-    /// Gathering from a tree, an ore node or a built farm, back and forth for ever.
+    /// Gathering from a tree, an ore node or a built farm, back and forth until it runs out.
     Gather {
         target: Entity,
         kind: ResourceKind,
@@ -395,6 +408,8 @@ pub(crate) enum Activity {
     Idle,
     Walk,
     Work,
+    /// Tilling a farm: work of its own kind, with its own tool.
+    Farm,
     Carry,
 }
 
@@ -402,7 +417,13 @@ impl Unit {
     /// A fighter keeping pace with its grunt swings as it goes, so working comes before walking.
     pub(crate) fn activity(&self, route: &Route) -> Activity {
         if self.working {
-            Activity::Work
+            match self.task {
+                Task::Gather {
+                    kind: ResourceKind::Food,
+                    ..
+                } => Activity::Farm,
+                _ => Activity::Work,
+            }
         } else if !route.0.is_empty() {
             if self.carrying.is_some_and(|load| load.amount > 0) {
                 Activity::Carry
@@ -731,6 +752,33 @@ impl<'a> Spots<'a> {
         });
         walk_to(self.grid, from, goal, route)
     }
+
+    /// Sends villager `entity`, at `from`, onto the farm at `plot`: to the cell nearest its middle
+    /// that nobody else stands on or was given. `false` if it can't get there.
+    fn walk_onto(
+        &mut self,
+        entity: Entity,
+        from: Vec2,
+        plot: Footprint,
+        route: &mut Route,
+    ) -> bool {
+        let middle = plot.centre();
+        let spot = plot
+            .cells()
+            .filter(|&cell| {
+                self.grid.is_free(cell)
+                    && !self.claimed.contains(&cell)
+                    && !self.crowd.taken(cell, entity)
+            })
+            .min_by(|&a, &b| {
+                cell_centre(a)
+                    .distance(middle)
+                    .total_cmp(&cell_centre(b).distance(middle))
+            })
+            .unwrap_or_else(|| cell_of(middle));
+        self.claimed.push(spot);
+        walk_to(self.grid, from, Goal::Cell(spot), route)
+    }
 }
 
 /// Sets `route` to walk from `from` to `goal`. False if there is no way there.
@@ -877,7 +925,19 @@ pub(crate) fn give_orders(
                         // Fighters sent along to work only go and stand by.
                         let work = matches!(villager.role, Role::Villager);
                         villager.take_up(if work { task } else { Task::Walk });
-                        if !spots.walk_beside(entity, position.0, footprint, &mut route) {
+                        let farms = matches!(
+                            villager.task,
+                            Task::Gather {
+                                kind: ResourceKind::Food,
+                                ..
+                            }
+                        );
+                        let on_its_way = if farms {
+                            spots.walk_onto(entity, position.0, footprint, &mut route)
+                        } else {
+                            spots.walk_beside(entity, position.0, footprint, &mut route)
+                        };
+                        if !on_its_way {
                             villager.take_up(Task::Idle);
                         }
                     }
@@ -974,6 +1034,18 @@ struct Source {
     is_farm: bool,
 }
 
+impl Source {
+    /// Whether a villager on `cell` can gather from it: on the plot of a farm, beside anything
+    /// else.
+    fn is_worked_from(self, cell: IVec2) -> bool {
+        if self.is_farm {
+            self.footprint.contains(cell)
+        } else {
+            self.footprint.touches(cell)
+        }
+    }
+}
+
 /// The tree or node nearest `from` of a kind that `wanted` says yes to, within
 /// [`RETARGET_REACH_M`].
 fn nearest_node(
@@ -1025,7 +1097,7 @@ struct Workplace<'a, 'w, 's> {
     crowd: &'a Crowd,
     stock: &'a mut Stock,
     upgrades: &'a Upgrades,
-    /// Trees and nodes spent this frame, despawned once every villager has worked.
+    /// Trees, nodes and farms spent this frame, despawned once every villager has worked.
     spent: Vec<Entity>,
     things: &'a mut Workables<'w, 's>,
     /// Who is farming each farm: one farmer per farm.
@@ -1050,7 +1122,7 @@ impl Workplace<'_, '_, '_> {
             });
         }
         let (farm, &footprint) = self.things.farms.get(target).ok()?;
-        farm.is_built().then_some(Source {
+        (farm.is_built() && !farm.is_worn_out()).then_some(Source {
             footprint,
             is_farm: true,
         })
@@ -1066,6 +1138,25 @@ impl Workplace<'_, '_, '_> {
             ),
             Goal::Cell(_) => walk_to(self.grid, worker.at, goal, worker.route),
         }
+    }
+
+    /// Sends a villager to where it can gather from `source`.
+    fn walk_to_source(&self, worker: &mut Worker, source: Source) -> bool {
+        if source.is_farm {
+            Spots::new(self.grid, self.crowd).walk_onto(
+                worker.entity,
+                worker.at,
+                source.footprint,
+                worker.route,
+            )
+        } else {
+            self.walk(worker, Goal::Beside(source.footprint))
+        }
+    }
+
+    /// Whether `worker` is the one farming `farm`, which it becomes if nobody is.
+    fn claims_farm(&mut self, worker: &Worker, farm: Entity) -> bool {
+        *self.farmers.entry(farm).or_insert(worker.entity) == worker.entity
     }
 
     fn idle(worker: &mut Worker) {
@@ -1271,12 +1362,21 @@ impl Workplace<'_, '_, '_> {
             (_, None) if worker.villager.carrying.is_none() => Self::idle(worker),
             (Leg::Back, _) | (_, None) => self.carry_back(worker, target, kind, source),
             (Leg::Out, Some(source)) => {
+                let here = cell_of(worker.at);
+                // Whoever finds the farm taken stops at its edge, off the plot.
+                if source.is_farm
+                    && (source.footprint.touches(here) || source.footprint.contains(here))
+                    && !self.claims_farm(worker, target)
+                {
+                    Self::idle(worker);
+                    return;
+                }
                 if !worker.route.0.is_empty() {
                     return;
                 }
-                if source.footprint.touches(cell_of(worker.at)) {
+                if source.is_worked_from(here) {
                     set_leg(worker.villager, Leg::Work);
-                } else if !self.walk(worker, Goal::Beside(source.footprint)) {
+                } else if !self.walk_to_source(worker, source) {
                     Self::idle(worker);
                 }
             }
@@ -1285,16 +1385,13 @@ impl Workplace<'_, '_, '_> {
     }
 
     fn work_at(&mut self, worker: &mut Worker, target: Entity, kind: ResourceKind, source: Source) {
-        if !source.footprint.touches(cell_of(worker.at)) {
+        if !source.is_worked_from(cell_of(worker.at)) {
             set_leg(worker.villager, Leg::Out);
             return;
         }
-        if source.is_farm {
-            let farmer = *self.farmers.entry(target).or_insert(worker.entity);
-            if farmer != worker.entity {
-                Self::idle(worker);
-                return;
-            }
+        if source.is_farm && !self.claims_farm(worker, target) {
+            Self::idle(worker);
+            return;
         }
         let carried = worker.villager.carrying.map_or(0, |load| load.amount);
         if carried >= CARRY_CAPACITY {
@@ -1308,7 +1405,7 @@ impl Workplace<'_, '_, '_> {
         let mut gathered = 0;
         while worker.villager.progress >= 1.0 && carried + gathered < CARRY_CAPACITY {
             worker.villager.progress -= 1.0;
-            if !source.is_farm && !self.take_one(target) {
+            if !self.take_one(target) {
                 break;
             }
             gathered += 1;
@@ -1324,8 +1421,18 @@ impl Workplace<'_, '_, '_> {
         }
     }
 
-    /// Takes one unit off a tree or node; the last one fells or exhausts it.
+    /// Takes one unit off a tree, a node or a farm; the last one fells, exhausts or wears it out.
     fn take_one(&mut self, target: Entity) -> bool {
+        if let Ok((mut farm, _)) = self.things.farms.get_mut(target) {
+            if farm.is_worn_out() {
+                return false;
+            }
+            farm.reaped += 1;
+            if farm.is_worn_out() {
+                self.spent.push(target);
+            }
+            return true;
+        }
         let Ok((_, mut node, &footprint)) = self.things.nodes.get_mut(target) else {
             return false;
         };
@@ -1386,7 +1493,7 @@ impl Workplace<'_, '_, '_> {
                     kind,
                     leg: Leg::Out,
                 };
-                if !self.walk(worker, Goal::Beside(source.footprint)) {
+                if !self.walk_to_source(worker, source) {
                     Self::idle(worker);
                 }
             }
@@ -1495,10 +1602,10 @@ mod tests {
     use bevy::time::TimeUpdateStrategy;
 
     use super::{
-        CARRY_CAPACITY, FARM_CELLS, FARM_COST, Farm, Leg, Order, PlaceFarm, ResourceKind,
-        ResourceNode, STARTING_VILLAGERS, Stock, TRAIN_TIME, Target, Task, Terrain, TrainVillager,
-        Training, Unit, VILLAGER_BODY_RADIUS_M, VILLAGER_COST, VILLAGER_HIT_DAMAGE,
-        VILLAGER_SWING_SECS, VILLAGER_WALK_SPEED_M, deposit,
+        Activity, CARRY_CAPACITY, FARM_CELLS, FARM_COST, FARM_FOOD, Farm, Leg, Order, PlaceFarm,
+        ResourceKind, ResourceNode, Route, STARTING_VILLAGERS, Stock, TRAIN_TIME, Target, Task,
+        Terrain, TrainVillager, Training, Unit, VILLAGER_BODY_RADIUS_M, VILLAGER_COST,
+        VILLAGER_HIT_DAMAGE, VILLAGER_SWING_SECS, VILLAGER_WALK_SPEED_M, deposit,
     };
     use crate::iso::GroundPosition;
     use crate::map::Deposit;
@@ -1806,8 +1913,85 @@ mod tests {
             workers.len() - 1
         );
 
+        let plot = Footprint::square(corner, FARM_CELLS);
+        for &worker in &workers {
+            let at = app.world().get::<GroundPosition>(worker).expect("a worker");
+            let farms = villager(&app, worker).task != Task::Idle;
+            assert_eq!(plot.contains(cell_of(at.0)), farms, "{:?}", at.0);
+            assert_eq!(
+                villager(&app, worker).activity(&Route::default()),
+                if farms {
+                    Activity::Farm
+                } else {
+                    Activity::Idle
+                }
+            );
+        }
+
         run_for(&mut app, Duration::from_secs(30));
         assert!(stock(&app, ResourceKind::Food) >= 200 + CARRY_CAPACITY);
+    }
+
+    /// A built farm beside the building, with `reaped` food already gathered, and the villager
+    /// sent to it.
+    fn farmed(app: &mut App, reaped: u16) -> (Entity, Entity) {
+        let plot = Footprint::square(building_cell(IVec2::new(4, -1)), FARM_CELLS);
+        let farm = app
+            .world_mut()
+            .spawn((
+                Farm {
+                    progress: 1.0,
+                    reaped,
+                },
+                plot,
+                GroundPosition(plot.centre()),
+            ))
+            .id();
+        let worker = villagers(app)[0];
+        order(app, vec![worker], Target::Thing(farm));
+        (farm, worker)
+    }
+
+    #[test]
+    fn gathering_food_wears_the_farm_down() {
+        let mut app = running_app(Terrain::Bare);
+        let (farm, _) = farmed(&mut app, 0);
+        run_for(&mut app, Duration::from_secs(40));
+        let farm = *app.world().get::<Farm>(farm).expect("still a farm");
+        assert!(u32::from(farm.reaped) >= CARRY_CAPACITY, "{farm:?}");
+        let Health { current, max } = farm.health();
+        let left = 1.0 - f32::from(farm.reaped) / f32::from(FARM_FOOD);
+        assert!((current - max * left).abs() < 1e-3, "{current} of {max}");
+    }
+
+    #[test]
+    fn a_worn_out_farm_disappears_and_its_last_load_is_brought_home() {
+        let mut app = running_app(Terrain::Bare);
+        let (farm, worker) = farmed(&mut app, FARM_FOOD - 3);
+        run_for(&mut app, Duration::from_secs(40));
+        assert!(app.world().get_entity(farm).is_err(), "worn out");
+        assert_eq!(stock(&app, ResourceKind::Food), 200 + 3);
+        assert_eq!(villager(&app, worker).task, Task::Idle);
+    }
+
+    #[test]
+    fn a_farmer_goes_back_onto_the_plot_after_unloading() {
+        let mut app = running_app(Terrain::Bare);
+        let (farm, worker) = farmed(&mut app, 0);
+        let plot = *app.world().get::<Footprint>(farm).expect("a plot");
+        let mut unloaded = false;
+        for _ in 0..600 {
+            run_for(&mut app, Duration::from_millis(100));
+            unloaded |= stock(&app, ResourceKind::Food) > 200;
+            let at = app.world().get::<GroundPosition>(worker).expect("a farmer");
+            if villager(&app, worker).working {
+                assert!(plot.contains(cell_of(at.0)), "{:?}", at.0);
+                if unloaded {
+                    return;
+                }
+            }
+        }
+        panic!("never went back to work");
     }
 
     #[test]

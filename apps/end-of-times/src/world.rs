@@ -460,7 +460,7 @@ fn pick_unit_clips(
         player.play(art.unit(unit.role).clips.for_activity(activity));
         player.speed = match activity {
             Activity::Walk | Activity::Carry => unit.role.pace(&upgrades),
-            Activity::Idle | Activity::Work => 1.0,
+            Activity::Idle | Activity::Work | Activity::Farm => 1.0,
         };
     }
 }

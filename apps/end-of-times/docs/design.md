@@ -243,15 +243,23 @@ save data and a small upgrade screen before anything is playable at all.
 - **Gathering slice (later request):** the building materials became Food, Wood, Stone, Coal,
   Copper, Iron and Gold. A run starts with three villagers by the Town center and 200 food /
   150 wood. Villagers are controlled AoE2-style with the mouse, carry 10 at a time back to the
-  Town center, and path round solid trees, ore heaps and farms (A*); grunts ignored villagers until the
+  Town center, and path round solid trees and ore heaps (A*); grunts ignored villagers until the
   skill tree (below), which also brought camps to unload at nearer the work.
-  Trees and ores run out; farms (60 wood) never do. The Town center trains villagers (50 food,
+  Trees and ores run out, and so do farms (60 wood, 300 food: later request below). The Town center trains villagers (50 food,
   20 s). The map is generated per run from a logged seed with Perlin noise.
 - **Crowds (later request):** grunts no longer fall when they strike: they stand at the wall and
   hit it once a second for good. Units have round bodies and never stand in one another; walkers
   look a second ahead and turn aside from anyone in their way, and villagers sent together each
   take their own free cell round what they work. Farms are flat, so everyone walks over them;
   they only refuse another farm, a tree or the walls under them.
+
+- **Farm work, cursors and settings (later request):** gathering wears a farm down. It holds 300
+  food, its health falls as the food is taken, and the plot is gone with the last of it: build
+  another. The villager stands on the plot and hoes it. The mouse cursor is a pointer, a finger
+  over a unit, and a sword over a monster while one of the player's units is selected. `Esc`
+  cancels, then deselects, then opens the settings, which list every control and pause the run.
+  The camera also moves with WASD, or ZQSD on a French keyboard. Selecting villagers shows what
+  they carry, and `I` selects the next villager with nothing to do.
 
 - **First skill tree and ages (later request):** the tree goes up to Middle age, the second age.
   The design is `assets/skill_tree.json`, and its notes hold every number. In short: buying Middle

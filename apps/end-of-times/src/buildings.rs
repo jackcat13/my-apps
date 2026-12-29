@@ -544,6 +544,20 @@ mod tests {
     }
 
     #[test]
+    fn nothing_goes_up_without_a_villager_working_on_it() {
+        for kind in Structure::ALL {
+            let mut app = run_with(everything_unlocked());
+            place(&mut app, kind, &[yard(0, 0)], &[]);
+            run_for(
+                &mut app,
+                Duration::from_secs_f32(kind.stats().build_secs + 2.0),
+            );
+            let (_, building) = buildings(&mut app)[0];
+            assert!(building.progress() <= 0.0, "{kind:?} built itself");
+        }
+    }
+
+    #[test]
     fn a_site_gains_health_as_it_goes_up_on_top_of_what_monsters_left_it() {
         let mut building = Building::site(Structure::Barracks);
         let mut left = Health {

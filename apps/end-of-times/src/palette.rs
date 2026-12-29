@@ -9,7 +9,6 @@ pub(crate) const VOID: Color = Color::srgb_u8(0x06, 0x05, 0x0a);
 pub(crate) const VOID2: Color = Color::srgb_u8(0x0e, 0x0b, 0x16);
 pub(crate) const PURPLE0: Color = Color::srgb_u8(0x16, 0x12, 0x24);
 pub(crate) const PURPLE1: Color = Color::srgb_u8(0x20, 0x1b, 0x33);
-pub(crate) const PURPLE2: Color = Color::srgb_u8(0x2c, 0x26, 0x45);
 pub(crate) const PURPLE3: Color = Color::srgb_u8(0x3b, 0x34, 0x59);
 pub(crate) const PURPLE5: Color = Color::srgb_u8(0x65, 0x5c, 0x8a);
 pub(crate) const PURPLE6: Color = Color::srgb_u8(0x84, 0x7a, 0xa8);
@@ -29,7 +28,7 @@ mod tests {
 
     use super::{
         EARTH0, EARTH1, EMBER0, EMBER1, EMBER2, EMBER4, EMBER5, ESSENCE3, MOSS2, PURPLE0, PURPLE1,
-        PURPLE2, PURPLE3, PURPLE5, PURPLE6, VOID, VOID2,
+        PURPLE3, PURPLE5, PURPLE6, VOID, VOID2,
     };
 
     #[test]
@@ -41,8 +40,8 @@ mod tests {
             .collect();
         assert_eq!(palette.len(), 28, "palette.hex lists 28 colours");
         let used = [
-            VOID, VOID2, PURPLE0, PURPLE1, PURPLE2, PURPLE3, PURPLE5, PURPLE6, EARTH0, EARTH1,
-            MOSS2, EMBER0, EMBER1, EMBER2, EMBER4, EMBER5, ESSENCE3,
+            VOID, VOID2, PURPLE0, PURPLE1, PURPLE3, PURPLE5, PURPLE6, EARTH0, EARTH1, MOSS2,
+            EMBER0, EMBER1, EMBER2, EMBER4, EMBER5, ESSENCE3,
         ];
         for colour in used {
             assert!(palette.contains(&colour), "{colour:?} is off the palette");

@@ -3,11 +3,14 @@
 use core::time::Duration;
 
 use bevy::audio::AudioPlugin;
+use bevy::input::ButtonState;
+use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::log::LogPlugin;
 use bevy::prelude::*;
 use bevy::render::RenderPlugin;
 use bevy::render::settings::{RenderCreation, WgpuSettings};
 use bevy::time::TimeUpdateStrategy;
+use bevy::window::PrimaryWindow;
 use bevy::winit::WinitPlugin;
 
 use crate::economy::{Stock, Terrain};
@@ -126,4 +129,29 @@ pub(crate) fn frames(app: &mut App, count: usize) {
     for _ in 0..count {
         app.update();
     }
+}
+
+/// Presses the key at `position`, which types `typed`, runs one frame with it down, then has it let
+/// go for the next.
+pub(crate) fn press(app: &mut App, position: KeyCode, typed: &str) {
+    let window = app
+        .world_mut()
+        .query_filtered::<Entity, With<PrimaryWindow>>()
+        .single(app.world())
+        .expect("the game's window");
+    let logical_key = match position {
+        KeyCode::Escape => Key::Escape,
+        _ => Key::Character(typed.into()),
+    };
+    let stroke = |state| KeyboardInput {
+        key_code: position,
+        logical_key: logical_key.clone(),
+        state,
+        text: None,
+        repeat: false,
+        window,
+    };
+    app.world_mut().write_message(stroke(ButtonState::Pressed));
+    app.update();
+    app.world_mut().write_message(stroke(ButtonState::Released));
 }

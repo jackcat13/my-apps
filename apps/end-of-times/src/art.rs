@@ -450,6 +450,7 @@ pub(crate) struct UnitClips {
     walk: Clip,
     work: Clip,
     carry: Clip,
+    farm: Clip,
     pub(crate) death: Clip,
 }
 
@@ -458,15 +459,21 @@ impl UnitClips {
         let source = unit_source(role);
         let manifest = source.parse()?;
         let walk = manifest.clip(source.name, "walk")?;
+        let work = manifest.clip(source.name, "work")?;
+        let (carry, farm) = match role {
+            Role::Villager => (
+                manifest.clip(source.name, "carry")?,
+                manifest.clip(source.name, "farm")?,
+            ),
+            // It never gathers, so it was baked without a load or a hoe.
+            Role::Fighter => (walk, work),
+        };
         Ok(Self {
             idle: manifest.clip(source.name, "idle")?,
             walk,
-            work: manifest.clip(source.name, "work")?,
-            carry: match role {
-                Role::Villager => manifest.clip(source.name, "carry")?,
-                // It never gathers, so it was baked without a load.
-                Role::Fighter => walk,
-            },
+            work,
+            carry,
+            farm,
             death: manifest.clip(source.name, "death")?,
         })
     }
@@ -476,6 +483,7 @@ impl UnitClips {
             Activity::Idle => self.idle,
             Activity::Walk => self.walk,
             Activity::Work => self.work,
+            Activity::Farm => self.farm,
             Activity::Carry => self.carry,
         }
     }
@@ -827,11 +835,15 @@ mod tests {
     }
 
     #[test]
-    fn a_villager_shows_its_load_and_a_fighter_never_has_one() {
+    fn a_villager_shows_its_load_and_its_hoe_and_a_fighter_never_has_either() {
         let villager = unit_clips(Role::Villager);
         assert_ne!(
             villager.for_activity(Activity::Carry),
             villager.for_activity(Activity::Walk)
+        );
+        assert_ne!(
+            villager.for_activity(Activity::Farm),
+            villager.for_activity(Activity::Work)
         );
         let fighter = unit_clips(Role::Fighter);
         assert_eq!(

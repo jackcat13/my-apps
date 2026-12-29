@@ -7,10 +7,12 @@ mod buildings;
 mod camera;
 mod control;
 mod crowd;
+mod cursor;
 mod economy;
 mod health_bar;
 mod hud;
 mod iso;
+mod keys;
 mod map;
 mod menu;
 mod monsters;
@@ -18,6 +20,7 @@ mod nav;
 mod palette;
 mod run;
 mod save;
+mod settings;
 mod skill_screen;
 mod skills;
 #[cfg(test)]
@@ -31,10 +34,13 @@ use bevy::prelude::*;
 use boss_bar::BossBarPlugin;
 use camera::CameraPlugin;
 use control::ControlPlugin;
+use cursor::CursorPlugin;
 use health_bar::HealthBarPlugin;
 use hud::HudPlugin;
+use keys::{KeysPlugin, Layout};
 use menu::MenuPlugin;
 use run::{GameSave, RunPlugin};
+use settings::SettingsPlugin;
 use skill_screen::SkillScreenPlugin;
 use skills::SkillTree;
 use world::WorldPlugin;
@@ -82,6 +88,8 @@ pub fn run() -> Result<()> {
     configure(&mut app);
     app.insert_resource(GameSave::new(save_data, save_path));
     app.insert_resource(skill_tree);
+    let locale = sys_locale::get_locale().unwrap_or_default();
+    app.insert_resource(Layout::of_locale(&locale));
     add_screens(&mut app);
     match app.run() {
         AppExit::Success => Ok(()),
@@ -102,6 +110,9 @@ fn add_screens(app: &mut App) {
         HealthBarPlugin,
         CameraPlugin,
         ControlPlugin,
+        CursorPlugin,
+        KeysPlugin,
+        SettingsPlugin,
     ));
 }
 
